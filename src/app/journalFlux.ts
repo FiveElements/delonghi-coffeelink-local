@@ -62,7 +62,9 @@ export function useJournal(): Journal {
   }, []);
 
   const rattraper = useCallback(() => {
-    fetch(`/api/journal?depuis=${curseur.current}`)
+    // `fetch` et non `mfetch` : le journal est unique, toutes machines confondues. Priorité basse :
+    // c'est un instrument de diagnostic, il passe après `/api/status` et les commandes de la page.
+    fetch(`/api/journal?depuis=${curseur.current}`, { priority: "low" })
       .then((r) => r.json())
       .then(recevoir)
       .catch(() => {

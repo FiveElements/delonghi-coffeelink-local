@@ -71,6 +71,7 @@ export default function CarteGrain({
   ouvert,
   onBasculer,
   idDos,
+  prioritaire = false,
 }: {
   titre: string;
   /** Ce qui se lit à droite du nom : le numéro d'emplacement, ou la date d'une fiche mémorisée. */
@@ -93,6 +94,8 @@ export default function CarteGrain({
   onBasculer: () => void;
   /** Identifiant du dos, cible de l'`aria-controls` des deux déclencheurs. */
   idDos: string;
+  /** La première carte de la page : son affiche est la candidate LCP (voir VignetteGrains). */
+  prioritaire?: boolean;
 }) {
   const t = useTranslations("beanAdapt");
   const refAvant = useRef<HTMLDivElement>(null);
@@ -118,6 +121,41 @@ export default function CarteGrain({
     observateur.observe(face);
     return () => observateur.disconnect();
   }, [ouvert, dosMonte]);
+
+  /**
+   * **Le focus suit la carte quand elle tourne.** Le bouton qu'on vient d'actionner est sur la face
+   * qui devient `inert` : le navigateur lui retire le focus, qui tombe sur `<body>` — au clavier,
+   * on repartait du haut de la page après chaque retournement. Il est donc rendu au déclencheur de
+   * la face qui fait maintenant face : le coin « retourner » au dos, le bouton de l'affiche devant.
+   *
+   * ⚠️ **Au CHANGEMENT de `ouvert`, jamais au montage** — six cartes qui volent le focus à
+   * l'ouverture de la page en déplaceraient le point de départ. D'où `aFaire`, armé seulement quand
+   * `ouvert` diffère de la valeur précédente. Et il reste armé tant que la cible n'existe pas : au
+   * premier retournement le dos n'est monté qu'au rendu SUIVANT (`dosMonte`), donc le premier
+   * passage ne trouve rien et c'est le second qui pose le focus. L'effet court après le commit, donc
+   * après la levée d'`inert` sur la face visée — un `focus()` dans une face encore inerte serait
+   * ignoré en silence. `preventScroll` : la carte ne bouge pas, la page n'a pas à défiler.
+   */
+  const ouvertPrecedent = useRef(ouvert);
+  const aFaire = useRef(false);
+  /* ⚠️ **Une carte qui se referme parce qu'une AUTRE s'ouvre ne prend pas le focus.** La page n'a
+     qu'un dos ouvert à la fois : ouvrir B referme A dans le même commit, et les effets courent dans
+     l'ordre de l'arbre — A, si elle précède B, volait le focus que B venait de poser. A ne le reprend
+     donc que si le focus était chez elle en dernier (`focusIci`, tenu par focus/blur sur la carte ;
+     un blur sans `relatedTarget` — la face devenue inerte — ne compte pas comme un départ). */
+  const focusIci = useRef(false);
+  useEffect(() => {
+    if (ouvertPrecedent.current !== ouvert) {
+      ouvertPrecedent.current = ouvert;
+      aFaire.current = ouvert || focusIci.current;
+    }
+    if (!aFaire.current) return;
+    const face = ouvert ? refDos.current : refAvant.current;
+    const cible = face?.querySelector<HTMLButtonElement>(`button[aria-controls="${CSS.escape(idDos)}"]`);
+    if (!cible) return;
+    aFaire.current = false;
+    cible.focus({ preventScroll: true });
+  }, [ouvert, dosMonte, idDos]);
 
   /**
    * Le déclencheur, sur les deux faces : on referme là où on est.
@@ -146,7 +184,15 @@ export default function CarteGrain({
   );
 
   return (
-    <Card className={`carteGrain${ouvert ? " retournee" : ""}`}>
+    <Card
+      className={`carteGrain${ouvert ? " retournee" : ""}`}
+      onFocus={() => {
+        focusIci.current = true;
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget) focusIci.current = e.currentTarget.contains(e.relatedTarget as Node);
+      }}
+    >
       <div className="grainPlateau" style={hauteur === null ? undefined : { height: hauteur }}>
         <div className="grainRotor" data-face={ouvert ? "dos" : "avant"}>
           <div
@@ -155,7 +201,7 @@ export default function CarteGrain({
             inert={ouvert}
             aria-hidden={ouvert || undefined}
           >
-            <AfficheGrain nom={titre} photo={photo} roast={roast} />
+            <AfficheGrain nom={titre} photo={photo} roast={roast} prioritaire={prioritaire} />
             {/* Le nom SOUS l'affiche, et le repère à sa droite. L'affiche a pris la ligne de titre :
                 une vignette de 44 px dans le titre n'avait plus rien à y faire. */}
             <div className="cardHead">

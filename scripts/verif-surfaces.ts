@@ -1381,6 +1381,38 @@ try {
   });
 
   /**
+   * **Retourner la carte emporte le focus sur la face qui arrive.** Le déclencheur qu'on vient
+   * d'actionner devient `inert` dans la même image : sans relais, le focus tombe sur `<body>` et
+   * le clavier repart du haut de la page. Et c'est la PREMIÈRE ouverture qui est la plus exposée —
+   * le dos n'est monté qu'à ce moment-là, donc sa cible n'existe pas encore quand l'état change.
+   */
+  await test("retourner la carte pose le focus sur la face visible, à l'aller comme au retour", async () => {
+    const page = await nav.newPage();
+    await page.goto(BASE + "/beans", { waitUntil: "networkidle2", timeout: 30000 });
+    await page.waitForSelector(DOS_BANC, { timeout: 5000 });
+    const auChargement = await page.evaluate(() => !!document.activeElement?.closest(".carteGrain"));
+    vrai(!auChargement, "le focus est dans une carte de grain dès le chargement : le montage l'a volé");
+    await page.focus(DOS_BANC);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#dos-emplacement-3", { timeout: 5000 });
+    const aller = await page.waitForFunction(
+      () => !!document.activeElement?.matches("#dos-emplacement-3 button.grainDosRetour"),
+      { timeout: 3000 },
+    ).then(() => null, () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? "rien"));
+    vrai(aller === null, `après le retournement, le focus n'est pas sur le coin retour du dos : ${aller}`);
+    await page.keyboard.press("Enter");
+    const retour = await page.waitForFunction(
+      () => {
+        const a = document.activeElement;
+        return !!a && a.matches('[aria-controls="dos-emplacement-3"]') && !a.closest("#dos-emplacement-3");
+      },
+      { timeout: 3000 },
+    ).then(() => null, () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? "rien"));
+    vrai(retour === null, `au retour, le focus n'est pas sur le déclencheur de la face avant : ${retour}`);
+    await page.close();
+  });
+
+  /**
    * **La hauteur suit la face visible, et c'est ce qui rend le demi-tour supportable.**
    *
    * Le dos fait deux à trois fois l'affiche. Si le plateau gardait la hauteur de l'affiche, le dos
@@ -1725,6 +1757,141 @@ try {
     });
   }
   /* ───────────────────────────────────────────────────────────────────────────────────────────
+     LE PANNEAU, LES VOILES, LE CADRE DE LA PAGE
+     ───────────────────────────────────────────────────────────────────────────────────────────
+
+     **Trois défauts que rien de statique ne voit.** Les classes `animate-in` / `slide-in-from-*`
+     ne génèrent RIEN sans `tw-animate-css` importé : le panneau se téléportait, sans erreur. Un
+     voile écrit dans `surfaces.css` perdait contre l'utilitaire du composant (la loi des couches) :
+     il type-checke, il s'affiche, et c'est la mauvaise couleur. Et le titre, le lien d'évitement,
+     les en-têtes anti-encadrement ne se constatent que sur une réponse réelle. */
+  console.log("\nLe panneau, les voiles, le cadre de la page");
+
+  /** Ouvre le panneau de navigation (sous 1200 px, le rail est replié derrière le bouton menu). */
+  const ouvrirPanneau = async (page: Page) => {
+    await page.setViewport({ width: 800, height: 700 });
+    await page.goto(BASE + "/", { waitUntil: "networkidle2", timeout: 30000 });
+    await page.click('button[aria-controls="menu-navigation"]');
+    await page.waitForSelector('#menu-navigation[data-slot="sheet-content"]', { timeout: 5000 });
+  };
+  const lirePanneau = (page: Page) => page.evaluate(() => {
+    const el = document.getElementById("menu-navigation")!;
+    const s = getComputedStyle(el);
+    const images = [...document.styleSheets].flatMap((f) => {
+      try { return [...f.cssRules]; } catch { return []; }
+    });
+    // Les `@keyframes` peuvent être imbriquées dans une couche : on descend dans les règles groupées.
+    const toutes = (rs: CSSRule[]): CSSRule[] =>
+      rs.flatMap((r) => ("cssRules" in r ? [r, ...toutes([...(r as CSSGroupingRule).cssRules])] : [r]));
+    return {
+      nom: s.animationName,
+      duree: s.animationDuration,
+      depart: s.getPropertyValue("--tw-enter-translate-x").trim(),
+      keyframes: toutes(images).some((r) => r instanceof CSSKeyframesRule && r.name === "enter"),
+    };
+  });
+
+  await test("le panneau de navigation glisse VRAIMENT : une animation existe, et elle a un trajet", async () => {
+    const page = await nav.newPage();
+    await ouvrirPanneau(page);
+    const p = await lirePanneau(page);
+    vrai(p.keyframes, "aucun @keyframes « enter » dans la page : tw-animate-css n'est plus importé");
+    eq(p.nom, "enter", "animation du panneau à l'ouverture");
+    eq(p.duree, "0.24s", "durée d'entrée du panneau");
+    vrai(p.depart !== "" && p.depart !== "0", `le panneau part de « ${p.depart} » : il n'a aucun trajet`);
+    await page.close();
+  });
+
+  await test("sous prefers-reduced-motion, le panneau n'a plus de trajet (l'animation court, immobile)", async () => {
+    const page = await nav.newPage();
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    await ouvrirPanneau(page);
+    const p = await lirePanneau(page);
+    // L'animation reste : Radix attend `animationend` pour démonter. C'est le DÉPLACEMENT qui part.
+    eq(p.nom, "enter", "animation du panneau sous réduction de mouvement");
+    eq(p.depart, "0", "point de départ du panneau sous réduction de mouvement");
+    await page.close();
+  });
+
+  for (const finition of ["dark", "light"]) {
+    await test(`${finition === "dark" ? "graphite" : "aluminium"} — le voile du panneau suit --gravure, pas un noir écrit en dur`, async () => {
+      const page = await nav.newPage();
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: finition }]);
+      await ouvrirPanneau(page);
+      await page.waitForSelector('[data-slot="sheet-overlay"]', { timeout: 5000 });
+      const v = await page.evaluate(() => {
+        const voile = getComputedStyle(document.querySelector('[data-slot="sheet-overlay"]')!).backgroundColor;
+        // Une sonde porte la valeur VOULUE, calculée par le même navigateur dans la même finition.
+        const sonde = document.createElement("div");
+        sonde.style.background = "color-mix(in srgb, var(--gravure) 72%, transparent)";
+        document.body.append(sonde);
+        const voulu = getComputedStyle(sonde).backgroundColor;
+        sonde.remove();
+        return { voile, voulu };
+      });
+      vrai(v.voile !== "rgba(0, 0, 0, 0.5)", "le voile du panneau est le bg-black/50 d'origine : la règle du produit a perdu");
+      eq(v.voile, v.voulu, "couleur du voile du panneau");
+      await page.close();
+    });
+  }
+
+  await test("le voile du dialogue est le même dans les deux finitions : rgba(6, 7, 9, .62)", async () => {
+    for (const finition of ["dark", "light"]) {
+      const page = await nav.newPage();
+      await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: finition }]);
+      await ouvrirConfirmation(page);
+      await page.waitForSelector('[data-slot="dialog-overlay"]', { timeout: 5000 });
+      const fond = await page.$eval('[data-slot="dialog-overlay"]', (e) => getComputedStyle(e).backgroundColor);
+      eq(fond, "rgba(6, 7, 9, 0.62)", `voile du dialogue (${finition})`);
+      await page.close();
+    }
+  });
+
+  await test("chaque page a son titre, et l'accueil garde le titre complet", async () => {
+    const page = await nav.newPage();
+    const titres: Record<string, string> = {};
+    for (const url of ["/", "/beans", "/pilotage", "/statistiques"]) {
+      await page.goto(BASE + url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      titres[url] = await page.title();
+    }
+    eq(titres["/"], "De'Longhi LAN — pilotage local", "titre de l'accueil");
+    eq(titres["/beans"], "Grains · De'Longhi LAN", "titre de /beans");
+    eq(new Set(Object.values(titres)).size, 4, `titres distincts (${Object.values(titres).join(" | ")})`);
+    await page.close();
+  });
+
+  await test("le premier Tab atteint le lien d'évitement, visible, et Entrée mène au contenu", async () => {
+    const page = await nav.newPage();
+    await page.goto(BASE + "/", { waitUntil: "networkidle2", timeout: 30000 });
+    const repos = await page.$eval('a[href="#contenu"]', (a) => Math.round(a.getBoundingClientRect().width));
+    vrai(repos <= 1, `le lien d'évitement occupe ${repos} px au repos : il devrait être caché`);
+    await page.keyboard.press("Tab");
+    const lien = await page.evaluate(() => {
+      const a = document.activeElement!;
+      const r = a.getBoundingClientRect();
+      return { ok: a.matches('a[href="#contenu"]'), l: Math.round(r.width), dedans: r.top >= 0 && r.left >= 0 };
+    });
+    vrai(lien.ok, "le premier Tab n'atteint pas le lien d'évitement");
+    vrai(lien.l > 1 && lien.dedans, `le lien d'évitement focalisé n'est pas visible (${lien.l} px)`);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.id === "contenu", { timeout: 3000 })
+      .catch(() => { throw new Error("Entrée sur le lien d'évitement ne pose pas le focus sur main#contenu"); });
+    await page.close();
+  });
+
+  await test("les pages refusent d'être encadrées ailleurs, les routes machine ne portent rien", async () => {
+    for (const url of ["/", "/api/status"]) {
+      const r = await fetch(BASE + url);
+      vrai((r.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'self'"), `${url} : pas de frame-ancestors`);
+      eq(r.headers.get("x-frame-options"), "SAMEORIGIN", `${url} : X-Frame-Options`);
+      await r.arrayBuffer();
+    }
+    const m = await fetch(BASE + "/local_lan/commands.json");
+    await m.arrayBuffer();
+    eq(m.headers.get("content-security-policy"), null, "route machine : CSP");
+    eq(m.headers.get("x-frame-options"), null, "route machine : X-Frame-Options");
+  });
+  /* ───────────────────────────────────────────────────────────────────────────────────────────
      LE JOURNAL — des données structurées, et un tiroir qui porte les octets
      ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1886,6 +2053,17 @@ try {
     await page.close();
   });
 
+  /* ⚠️ **Amener la ligne à l'écran AVANT de cliquer.** Les lignes du journal sont en
+     `content-visibility: auto` : hors du cadre, leur contenu n'est ni mis en page ni peint, et leur
+     hauteur n'est qu'une réserve. `page.click` calcule son point sur cette boîte de réserve, défile,
+     et la ligne prend alors sa vraie hauteur — le clic partait dans le vide, sans erreur. Un doigt ne
+     clique que ce qu'il voit : on fait comme lui. */
+  const cliquerBascule = async (page: Page) => {
+    await page.$eval(`${J} button.journalBascule`, (b) => b.scrollIntoView({ block: "center" }));
+    await new Promise((r) => setTimeout(r, 100));
+    await page.click(`${J} button.journalBascule`);
+  };
+
   if (!trameSemee) {
     console.log("  (sauté) la fausse machine n'a poussé aucune trame — le tiroir n'est pas vérifié");
   } else {
@@ -1908,7 +2086,7 @@ try {
       const page = await ouvrirJournal();
       eq(await page.$$eval(`${J} .journalTiroir`, (e) => e.length), 0, "tiroirs montés à la fermeture");
       eq(await page.$eval(`${J} button.journalBascule`, (e) => e.getAttribute("aria-expanded")), "false", "aria-expanded fermé");
-      await page.click(`${J} button.journalBascule`);
+      await cliquerBascule(page);
       await page.waitForSelector(`${J} .journalTiroir`, { timeout: 3000 });
       const t = await page.evaluate((sel) => {
         const b = document.querySelector(`${sel} button.journalBascule`)!;
@@ -1934,7 +2112,7 @@ try {
 
     await test("un seul tiroir à la fois", async () => {
       const page = await ouvrirJournal();
-      await page.click(`${J} button.journalBascule`);
+      await cliquerBascule(page);
       await page.waitForSelector(`${J} .journalTiroir`, { timeout: 3000 });
       const plusieurs = await page.$$eval(`${J} button.journalBascule`, (b) => b.length);
       if (plusieurs < 2) return; // une seule ligne à trame : rien à prouver ici

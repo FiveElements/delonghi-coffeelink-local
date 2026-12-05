@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { useTranslations } from "next-intl";
 import { useBeverageLabel, useParamLabel, useUnitLabel } from "@/i18n/labels";
 import { CROISES, INGREDIENTS, composable, croiseDe, groupeDe, presenceInitiale, valeurAbsente } from "@/lib/ingredients.ts";
@@ -51,6 +51,61 @@ import { Switch } from "@/ui/switch";
  * que cette extraction répare. Un bouton hôte lit ce qui partirait à la machine, à l'instant du
  * rendu, ou rien.
  */
+/**
+ * **Un champ numérique borné qui laisse TAPER.** Borner à chaque frappe rendait la saisie
+ * impossible dès que le plancher dépasse un chiffre : pour viser 40 sur une plage 20–180, le « 4 »
+ * tapé d'abord redevenait 20 avant que le « 0 » n'arrive. Le texte en cours vit donc dans un
+ * brouillon local, et la valeur n'est bornée — puis remontée — qu'à la sortie du champ ou sur
+ * Entrée. Échap abandonne la frappe — hors d'un dialogue : dans un dialogue Radix, Échap est pris à la
+ * capture par le dialogue, qui se ferme. Un champ vidé revient à la valeur précédente : `""` n'est pas
+ * 0, et le plancher n'est pas une intention.
+ *
+ * Le curseur voisin reste synchronisé parce que c'est la valeur remontée qui le pilote, et que le
+ * brouillon disparaît dès qu'elle l'est. Partagé avec `ReglagesGrains` : deux copies d'une même
+ * règle de saisie divergeraient en silence.
+ */
+export function ChampBorne({
+  value,
+  min,
+  max,
+  onValider,
+  ...reste
+}: Omit<ComponentProps<typeof Input>, "value" | "onChange" | "type" | "min" | "max"> & {
+  value: number;
+  min: number;
+  max: number;
+  onValider: (v: number) => void;
+}) {
+  const [brouillon, setBrouillon] = useState<string | null>(null);
+  const valider = () => {
+    if (brouillon === null) return;
+    const n = Number(brouillon);
+    if (brouillon.trim() !== "" && Number.isFinite(n)) onValider(Math.min(max, Math.max(min, n)));
+    setBrouillon(null);
+  };
+  return (
+    <Input
+      {...reste}
+      type="number"
+      min={min}
+      max={max}
+      value={brouillon ?? value}
+      onChange={(e) => setBrouillon(e.target.value)}
+      onBlur={(e) => {
+        valider();
+        reste.onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        // Garde IME : l'Entrée qui valide une composition n'est pas celle qui valide le champ.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (e.key === "Enter") valider();
+        else if (e.key === "Escape" && brouillon !== null) setBrouillon(null);
+        reste.onKeyDown?.(e);
+      }}
+    />
+  );
+}
+
 export default function RecipeEditor({
   bev,
   profile,
@@ -131,6 +186,8 @@ export default function RecipeEditor({
   const seed = () => Object.fromEntries(all.map((b) => [b.id, seedFor(b)]));
   const defOf = (b: Param) => defautModele(b);
   const [vals, setVals] = useState<Record<number, number>>(seed);
+  /** Préfixe des `id` de libellé : plusieurs éditeurs peuvent cohabiter sur une page. */
+  const uid = useId();
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   /**
@@ -339,7 +396,7 @@ export default function RecipeEditor({
     const v = vals[b.id] ?? seedFor(b);
     return (
       <div className="paramRow" key={b.id}>
-        <span className="nom">
+        <span className="nom" id={`${uid}-${b.id}`}>
           {paramLabel(b)}
           {b.unit ? ` (${unitLabel(b.unit)})` : ""}
         </span>
@@ -347,7 +404,7 @@ export default function RecipeEditor({
           <Switch
             size="sm"
             checked={v === 1}
-            aria-label={paramLabel(b)}
+            aria-labelledby={`${uid}-${b.id}`}
             onCheckedChange={(c) => set(b, c ? 1 : 0)}
           />
           {/* **Le profil a répondu, et sa réponse est inutilisable — le dire sur la ligne même.**
@@ -395,7 +452,7 @@ export default function RecipeEditor({
 
   const slider = (b: Param) => (
     <div className="paramRow" key={b.id}>
-      <span className="nom">
+      <span className="nom" id={`${uid}-${b.id}`}>
         {paramLabel(b)}
         {b.unit ? ` (${unitLabel(b.unit)})` : ""}
       </span>
@@ -415,13 +472,15 @@ export default function RecipeEditor({
         <span className="sub mono">
           {b.max}
         </span>
-        <Input
+        {/* Nommé par le libellé visible de la ligne : seule la poignée du curseur l'était, et le
+            champ s'annonçait « zone d'édition numérique » sans dire de quoi. */}
+        <ChampBorne
           className="w-[4.6rem] flex-none text-right"
-          type="number"
-          min={b.min}
-          max={b.max}
+          aria-labelledby={`${uid}-${b.id}`}
+          min={b.min as number}
+          max={b.max as number}
           value={vals[b.id] ?? seedFor(b)}
-          onChange={(e) => set(b, Number(e.target.value))}
+          onValider={(v) => set(b, v)}
         />
         {/* **Le profil a répondu, et sa réponse est inutilisable — le dire sur la ligne même.**
             Un réglage qui affiche 40 alors que la machine a renvoyé 0 n'a l'air d'un défaut que tant

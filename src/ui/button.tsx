@@ -54,6 +54,12 @@ import { cn } from "@/ui/cn"
  * biseau s'inverse. C'est le cran mécanique, et c'est **la seule animation que ce produit s'autorise
  * sur une commande**. Elle est portée par les quatre variantes du produit, pas par la base : un
  * bouton `link` en relief n'aurait aucun sens.
+ *
+ * ── Le focus survit aux couleurs forcées ─────────────────────────────────────────────────────
+ *
+ * L'anneau de shadcn est une `box-shadow`, et le contraste élevé de Windows efface toute ombre :
+ * avec `outline-none`, un bouton focalisé n'y montrait plus rien. D'où un contour TRANSPARENT de
+ * 2 px au focus clavier — invisible ici, rendu dans la couleur système là-bas.
  */
 
 const RELIEF = [
@@ -65,7 +71,7 @@ const RELIEF = [
 ].join(" ")
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-transparent disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

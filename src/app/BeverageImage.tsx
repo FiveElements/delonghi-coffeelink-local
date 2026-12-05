@@ -122,6 +122,11 @@ export function VignetteBoisson({
       src={`${IMAGES.chemin}/${fichier}.webp?v=${IMAGES.version}`}
       alt=""
       aria-hidden="true"
+      // Le format intrinsèque des 58 WebP (mesuré, `scripts/extract-images.ts` les recadre tous
+      // ainsi) : le rapport est réservé avant l'arrivée des octets. `.bevVignette` fixe la taille
+      // AFFICHÉE (2,75 rem × 2,75 rem, `contain` ; `width: auto` dans `.vignetteGrande`).
+      width={300}
+      height={340}
       loading="lazy"
       decoding="async"
       onError={() => setAbsente(true)}

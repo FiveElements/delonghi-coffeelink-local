@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { type MachineSummary, currentMachine, forId, setCurrentMachine } from "../machine";
 import { useMachineEvents } from "../events";
@@ -101,6 +101,14 @@ interface Probe {
   status: number | null;
   error: string | null;
 }
+
+/**
+ * **Entrée qui valide, pas Entrée qui compose.** Avec un éditeur de méthode de saisie (pinyin, kana,
+ * accents morts sur certains claviers), la touche Entrée qui CHOISIT un caractère émet aussi un
+ * `keydown` « Enter » : sans cette garde, elle envoyait la saisie à moitié composée. `keyCode 229`
+ * couvre les navigateurs qui ne posent pas `isComposing` sur ce dernier événement.
+ */
+const entree = (e: KeyboardEvent) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229;
 
 const date = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString("fr-FR") : null);
 
@@ -702,7 +710,7 @@ export default function Machines() {
                     placeholder={m.label}
                     onChange={(e) => setRenaming({ ...renaming, [m.id]: e.target.value })}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !busy && nom !== (m.custom ?? "")) rename(m);
+                      if (entree(e) && !busy && nom !== (m.custom ?? "")) rename(m);
                     }}
                     className="champ"
                   />
@@ -754,7 +762,7 @@ export default function Machines() {
                     value={ip[m.id] ?? ""}
                     onChange={(e) => setIp({ ...ip, [m.id]: e.target.value })}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && (ip[m.id] ?? "").trim() && !busy) saveIp(m);
+                      if (entree(e) && (ip[m.id] ?? "").trim() && !busy) saveIp(m);
                     }}
                     className="champ"
                   />
@@ -801,14 +809,26 @@ export default function Machines() {
                         Elles sont visibles, au-dessus du champ, comme le formulaire d'ajout en bas
                         de page le faisait déjà — et cette fois reliées, ce qui rend aussi le clic
                         sur l'étiquette utile. */}
-                    <div className="row">
+                    {/* **Un vrai `<form>`**, pour deux raisons que des `onKeyDown` ne donnaient pas :
+                        un gestionnaire de mots de passe reconnaît enfin la paire identifiant / mot
+                        de passe (`username` / `current-password`, et plus `off`, qui lui demandait de
+                        s'abstenir sur un compte qu'on retape à chaque récupération) ; et Entrée
+                        soumet nativement, IME compris — la soumission implicite ne part pas tant
+                        que le bouton par défaut est désactivé, donc les mêmes conditions tiennent. */}
+                    <form
+                      className="row"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (c.email && c.password && !busy && m.dsn) discover(m);
+                      }}
+                    >
                       <span className="champBloc">
                         <label htmlFor={"mail-" + m.id}>{tk("emailLabel")}</label>
                         <Input
                           id={"mail-" + m.id}
                           type="email"
                           inputMode="email"
-                          autoComplete="off"
+                          autoComplete="username"
                           autoCapitalize="off"
                           autoCorrect="off"
                           spellCheck={false}
@@ -817,9 +837,6 @@ export default function Machines() {
                              — sinon la disparition de l'indication dès la première frappe. */
                           value={c.email}
                           onChange={(e) => setCreds({ ...creds, [m.id]: { ...c, email: e.target.value } })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && c.email && c.password && !busy && m.dsn) discover(m);
-                          }}
                           className="champ"
                         />
                       </span>
@@ -832,15 +849,12 @@ export default function Machines() {
                           <Input
                             id={"mdp-" + m.id}
                             type={showPassword[m.id] ? "text" : "password"}
-                            autoComplete="off"
+                            autoComplete="current-password"
                             autoCapitalize="off"
                             autoCorrect="off"
                             spellCheck={false}
                             value={c.password}
                             onChange={(e) => setCreds({ ...creds, [m.id]: { ...c, password: e.target.value } })}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && c.email && c.password && !busy && m.dsn) discover(m);
-                            }}
                             className="champ"
                           />
                           {/* **Dans le champ, plus à côté.** Voir `.champMdp` : posée en absolu, elle
@@ -865,9 +879,8 @@ export default function Machines() {
                           </button>
                         </span>
                       </span>
-                      <Button type="button" variant="neutre" size="commande"
+                      <Button type="submit" variant="neutre" size="commande"
                         className="iconBtn"
-                        onClick={() => discover(m)}
                         disabled={!!busy || !c.email || !c.password || !m.dsn}
                         aria-busy={occupe || undefined}
                         aria-label={occupe ? tk("working") : tk("fetch")}>
@@ -884,12 +897,14 @@ export default function Machines() {
                           <span className="lbl">{tk("forget")}</span>
                         </Button>
                       )}
-                    </div>
+                    </form>
                     <p className="legende">{tk("privacy")}</p>
                     {/* **Le nom accessible faisait 130 caractères** : le `<label>` enveloppait le
                         libellé ET sa note, et sa zone cliquable mesurait 317 × 99 px sur téléphone
                         — pour une case qui écrit un jeton de compte sur le disque. Le libellé seul
-                        nomme, la note décrit, et seul le libellé bascule au clic. */}
+                        nomme, la note décrit. Le libellé est un `<span>` (pas un `<label>`, qui ne
+                        nommerait pas le bouton Radix) : cliquer dessus ne fait RIEN, seule la case
+                        bascule — sa zone de toucher est l'affaire de `src/ui/checkbox.tsx`. */}
                     <div className="row note">
                       {/* `aria-labelledby` et non `htmlFor` : la case de Radix est un bouton, qu'un
                           `<label>` ne nomme pas. Le libellé visible reste la seule source du nom. */}
@@ -952,7 +967,7 @@ export default function Machines() {
               value={form.label}
               onChange={(e) => setForm({ ...form, label: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !busy) add();
+                if (entree(e) && !busy) add();
               }}
               placeholder={t("namePlaceholder")}
             />
@@ -971,7 +986,7 @@ export default function Machines() {
               value={form.ip}
               onChange={(e) => setForm({ ...form, ip: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !busy) add();
+                if (entree(e) && !busy) add();
               }}
               placeholder={t("addressPlaceholder")}
             />

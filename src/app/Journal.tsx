@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Icone from "./icons";
 import { Button } from "@/ui/button";
@@ -61,6 +61,22 @@ const CORPS_LIGNE = "text-legende leading-[1.35]";
 /** Le glyphe de chaque direction. Voir `entrant` / `sortant` / `systeme` dans `icons.tsx`. */
 const GLYPHE = { in: "entrant", out: "sortant", sys: "systeme" } as const;
 
+/**
+ * L'heure d'une ligne, en **français fixe** et formateur **unique**. `toLocaleTimeString(undefined)`
+ * suivait la langue du navigateur — une interface française affichait « 3:04:05 PM » sur un poste
+ * réglé en anglais — et recréait un formateur à chaque ligne, soit 400 par rendu du journal, qui
+ * se re-rend à chaque poussée. Construit une fois ici, il ne coûte plus qu'un `format()`.
+ */
+const HEURE = new Intl.DateTimeFormat("fr-FR", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+/** Le délai de silence avant d'annoncer le compte : voir `annonce` dans `Journal`. */
+const ANNONCE_MS = 1000;
+
 function hex2(n: number) {
   return n.toString(16).padStart(2, "0");
 }
@@ -104,7 +120,10 @@ function Tiroir({ ligne, id }: { ligne: LigneJournal; id: string }) {
   for (let i = 0; i < octets.length; i += 8) rangs.push(octets.slice(i, i + 8));
 
   return (
-    <div className="journalTiroir" id={id} role="region">
+    /* Pas de `role="region"` : un repère sans nom n'en est pas un, et lui en donner un (la ligne
+       entière, par `aria-labelledby`) ferait un repère de plus par tiroir ouvert pour une
+       information que la bascule porte déjà — `aria-expanded` + `aria-controls`. */
+    <div className="journalTiroir" id={id}>
       <div className="journalOctets">
         <p className="etiquetteGroupe">{t("octets")}</p>
         <div className="journalHexa">
@@ -145,7 +164,7 @@ function Tiroir({ ligne, id }: { ligne: LigneJournal; id: string }) {
         <p className="etiquetteGroupe">{t("contexte")}</p>
         <dl className="kv">
           <dt className="k">{t("horodatage")}</dt>
-          <dd className="mono">{new Date(ligne.t).toLocaleTimeString(undefined, { hour12: false })}.{String(ligne.t % 1000).padStart(3, "0")}</dd>
+          <dd className="mono">{HEURE.format(ligne.t)}.{String(ligne.t % 1000).padStart(3, "0")}</dd>
           {ligne.m ? (
             <>
               <dt className="k">{t("machine")}</dt>
@@ -224,6 +243,35 @@ export default function Journal({
   }, [miennes, dirs, sujet, q]);
 
   const filtre = dirs.length > 0 || sujet !== "" || q.trim() !== "";
+  const texteCompte = filtre
+    ? t("compteFiltre", { n: vues.length, total: miennes.length })
+    : t("compte", { total: miennes.length });
+
+  /**
+   * ⚠️ **Le compte VISIBLE suit chaque ligne ; le compte ANNONCÉ ne suit que le filtre.** La région
+   * vivante portait le compte affiché, qui change à chaque ligne poussée — toutes les 250 ms pendant
+   * une préparation, et `/pilotage` monte deux journaux : un lecteur d'écran n'entendait plus que
+   * « 212 lignes, 213 lignes… ». Le compte ne vaut d'être dit que comme réponse à un geste de
+   * filtre. D'où une région séparée, `sr-only`, mise à jour seulement quand le filtre change, et
+   * après une seconde de calme pour ne pas épeler une recherche lettre par lettre.
+   *
+   * La clé compare le filtre au DERNIER annoncé plutôt qu'un drapeau « premier rendu » : le double
+   * effet du mode strict ne déclenche donc pas d'annonce au montage.
+   */
+  const [annonce, setAnnonce] = useState("");
+  const texteRef = useRef(texteCompte);
+  useEffect(() => {
+    texteRef.current = texteCompte;
+  });
+  const cleFiltre = JSON.stringify([dirs, sujet, q.trim()]);
+  const derniereCle = useRef(cleFiltre);
+  useEffect(() => {
+    if (cleFiltre === derniereCle.current) return;
+    derniereCle.current = cleFiltre;
+    const id = setTimeout(() => setAnnonce(texteRef.current), ANNONCE_MS);
+    return () => clearTimeout(id);
+  }, [cleFiltre]);
+
   const bascule = (d: Dir) => setDirs((v) => (v.includes(d) ? v.filter((x) => x !== d) : [...v, d]));
 
   return (
@@ -290,9 +338,8 @@ export default function Journal({
         </label>
 
         {/* Le compte est ce qui empêche un filtre trop serré de se lire comme une machine muette. */}
-        <p className="journalCompte" aria-live="polite">
-          {filtre ? t("compteFiltre", { n: vues.length, total: miennes.length }) : t("compte", { total: miennes.length })}
-        </p>
+        <p className="journalCompte">{texteCompte}</p>
+        <span className="sr-only" aria-live="polite">{annonce}</span>
 
         {/* **Le vidage vit DANS la barre de filtres, et c'est ce qui le rend inoffensif au repos.**
             La barre n'existe pas au-dessus d'un journal vide (voir la condition plus haut) : il n'y
@@ -344,7 +391,7 @@ export default function Journal({
               const idTiroir = `journal-${l.id}`;
               const corps = (
                 <>
-                  <span className="journalHeure">{new Date(l.t).toLocaleTimeString(undefined, { hour12: false })}</span>
+                  <span className="journalHeure">{HEURE.format(l.t)}</span>
                   <span className="journalDirCell" data-dir={l.dir}>
                     <Icone nom={GLYPHE[l.dir]} taille={14} />
                     <span className="sr-only">

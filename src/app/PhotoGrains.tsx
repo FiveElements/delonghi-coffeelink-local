@@ -259,11 +259,17 @@ export default function PhotoGrains({
               **`className` et non `hidden`** : `hidden` vaut `display: none`, et un champ retiré du
               rendu est le cas que les navigateurs traitent le moins uniformément quand on l'active
               par script. Le champ reste donc dans le flux, d'un pixel et transparent — invisible
-              pour l'œil, ordinaire pour le navigateur. */}
-          <input ref={fichier} type="file" accept="image/*" onChange={choisir} className="photoInput" />
+              pour l'œil, ordinaire pour le navigateur.
+
+              **Hors de la tabulation et de l'arbre d'accessibilité** : invisible mais focalisable, il
+              faisait un arrêt de tabulation sans nom, juste après l'affiche qui EST le déclencheur.
+              `click()` par script ne dépend ni de l'un ni de l'autre. */}
+          <input ref={fichier} type="file" accept="image/*" onChange={choisir} className="photoInput" tabIndex={-1} aria-hidden="true" />
         </div>
       )}
-      {erreur && <p className="err">{erreur}</p>}
+      {/* `role="alert"` : un fichier refusé n'est dit nulle part ailleurs, et le focus est resté sur
+          l'affiche — sans annonce, l'échec est muet pour qui ne voit pas la ligne apparaître. */}
+      {erreur && <p className="err" role="alert">{erreur}</p>}
     </div>
   );
 }

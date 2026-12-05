@@ -112,6 +112,8 @@ export default function McpTokens() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const [name, setName] = useState("");
+  /** Vrai après une tentative de création sans nom — jamais avant : un champ vierge n'est pas une faute. */
+  const [nomVide, setNomVide] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   /** Le jeton fraîchement créé, et lui seul : voir l'en-tête du fichier. */
   const [freshToken, setFreshToken] = useState<string | null>(null);
@@ -139,7 +141,12 @@ export default function McpTokens() {
 
   const create = async () => {
     const nom = name.trim();
-    if (!nom) return;
+    if (!nom) {
+      // Le bouton n'est plus grisé pour un nom vide : on dit pourquoi rien ne part, sur le champ.
+      setNomVide(true);
+      document.getElementById("mcp-nom")?.focus();
+      return;
+    }
     setBusy("creation");
     setMsg(null);
     try {
@@ -233,12 +240,23 @@ export default function McpTokens() {
             id="mcp-nom"
             className="champ"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (e.target.value.trim()) setNomVide(false);
+            }}
             placeholder={t("namePlaceholder")}
+            aria-invalid={nomVide || undefined}
+            aria-describedby={nomVide ? "mcp-nom-err" : undefined}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && name.trim() && !busy) create();
+              // Garde IME : l'Entrée qui valide une composition ne crée pas de jeton.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !busy) create();
             }}
           />
+          {nomVide && (
+            <span className="status err" id="mcp-nom-err">
+              {t("nameRequired")}
+            </span>
+          )}
         </span>
 
         <h3 className="titreBloc" id="mcp-portees-t">{t("scopesHeading")}</h3>
@@ -274,7 +292,7 @@ export default function McpTokens() {
             size="commande"
             className="iconBtn"
             onClick={create}
-            disabled={!name.trim() || !!busy}
+            disabled={!!busy}
             aria-busy={busy === "creation" || undefined}
           >
             <Icone nom="ajouter" />

@@ -72,6 +72,19 @@
 
 @import "./surfaces.css" layer(surfaces);
 @import "tailwindcss";
+/* **Les entrées et sorties des composants Radix ont besoin de CE paquet, et il a manqué.**
+   `dialog.tsx`, `sheet.tsx`, `select.tsx` et `tooltip.tsx` portent `animate-in`, `fade-in-0`,
+   `zoom-in-95`, `slide-in-from-*` — le vocabulaire de `tw-animate-css`, la voie shadcn pour
+   Tailwind 4. Il n'était ni installé ni importé : ces classes ne généraient rien, la feuille
+   compilée n'avait aucun `@keyframes`, et le panneau de navigation se téléportait malgré les
+   durées que `surfaces.css` lui impose. Aucune erreur nulle part — une classe inconnue de
+   Tailwind est simplement ignorée.
+
+   Pourquoi le paquet et pas des transitions `@starting-style` sur `[data-state]` : Radix
+   (`Presence`) retarde le démontage d'un contenu qui se ferme jusqu'à `animationend` — il lit
+   `animation-name`, pas les transitions. Une transition n'aurait donc donné que l'ENTRÉE ; la
+   sortie aurait disparu net. Le paquet est du CSS pur, sans script d'installation. */
+@import "tw-animate-css";
 
 /* ═══════════════════════════════════════════════════════════════════════════════════════════
    LA FAÇADE — le monde visuel du produit
@@ -436,7 +449,9 @@
   :root {
     caret-color: var(--ambre);
     scrollbar-color: var(--aluminium) var(--creux);
-    scrollbar-width: thin;
+    /* `auto` et non `thin` : la barre fine est une cible de quelques pixels, impossible à saisir
+       au doigt ou d'une main peu sûre. La couleur suffit à l'habiller. */
+    scrollbar-width: auto;
   }
 
   /* L'anneau de focus est une arête gravée, pas un halo : il suit la géométrie du boîtier. */
@@ -481,6 +496,8 @@
   /* La mesure de lecture d'un paragraphe reste 65-75 caractères, façade ou pas. */
   p {
     max-width: 68ch;
+    /* Pas de mot orphelin sur la dernière ligne d'une légende de deux lignes. */
+    text-wrap: pretty;
   }
 
   /* `font: inherit` sur un bouton hérite AUSSI de la hauteur de ligne du contexte : un bouton posé
@@ -827,6 +844,9 @@
      ce qui bouge                    réduit                        ce qui reste
      ─────────────────────────────── ───────────────────────────── ──────────────────────────────
      le panneau glisse du bord       il apparaît sur place         le fondu du voile
+     dialogue, liste, infobulle      ni zoom ni glissement         leur fondu
+       grossissent ou glissent
+     la barre d'étapes avance        elle saute à l'étape          (porté par `progress.tsx`)
      la touche s'enfonce d'1 px      elle ne descend plus          l'inversion du biseau
      la poignée du basculeur file    elle saute à sa position      la teinte de la piste
      la jauge se remplit             elle affiche la valeur        (la valeur EST la donnée)
@@ -837,9 +857,10 @@
    ne peut pas éteindre par inadvertance quelque chose qu'on a dû nommer.
    ═══════════════════════════════════════════════════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
-  /* Le seul garde-fou universel qui reste : **rien ne boucle**. Ce dépôt n'a aucun `@keyframes`
-     aujourd'hui ; cette ligne est là pour celui qu'on ajoutera. Elle ne touche pas aux durées,
-     donc elle ne peut pas emporter une rétroaction au passage. */
+  /* Le seul garde-fou universel qui reste : **rien ne boucle**. Les seuls `@keyframes` de la
+     feuille sont ceux de `tw-animate-css` (`enter` / `exit`, plus des accordéons et des toupies
+     que rien n'emploie) ; cette ligne est là pour celui qui bouclerait. Elle ne touche pas aux
+     durées, donc elle ne peut pas emporter une rétroaction au passage. */
   *,
   *::before,
   *::after {
@@ -847,29 +868,55 @@
     scroll-behavior: auto !important;
   }
 
-  /* 1. **Le panneau n'a plus de trajet.** `translate` quitte la liste des propriétés animées, donc
-        le panneau prend sa position d'un coup. `overlay` et `display` restent, avec
-        `allow-discrete` : ce sont eux qui laissent l'élément vivre le temps que son voile se
-        fonde, et les retirer ferait disparaître les deux ensemble, brutalement. */
-  dialog.drawer,
-  dialog.drawer[open] {
-    transition: overlay 0.2s allow-discrete, display 0.2s allow-discrete;
+  /* 1. **Le panneau n'a plus de trajet.** Son glissement est l'animation `enter` / `exit` de
+        `tw-animate-css`, qui lit son point de départ dans `--tw-enter-translate-*` (et d'arrivée
+        dans `--tw-exit-translate-*`). On remet ces variables à zéro au lieu de retirer
+        l'animation : Radix attend `animationend` pour démonter le panneau, et c'est ce délai qui le
+        laisse vivre le temps que son voile se fonde. L'animation court, elle ne déplace plus rien.
+
+        Ce bloc est HORS couche : il bat donc les `slide-in-from-*` que le composant pose en
+        utilitaires, sans `!important`. */
+  [data-slot="sheet-content"] {
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
   }
   /* Le voile garde son fondu : une opacité ne se déplace pas, et c'est elle qui dit « le fond
      n'est plus à vous ». */
 
+  /* 1 bis. **Dialogue, liste déroulante, infobulle : ni zoom ni glissement, le fondu reste.** Un
+        grossissement de 95 à 100 % est un mouvement en profondeur, le même que la carte de grain
+        en 5 ; le fondu, lui, ne déplace rien. */
+  [data-slot="dialog-content"],
+  [data-slot="select-content"],
+  [data-slot="tooltip-content"] {
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+  }
+
   /* 2. **La touche ne descend plus, mais elle s'enfonce toujours.** Le biseau s'inverse — arête
         sombre en haut, claire en bas — ce qui est *exactement* le signal « appuyée » ; c'est le
-        pixel de déplacement qui part, pas la rétroaction. */
+        pixel de déplacement qui part, pas la rétroaction.
+
+        ⚠️ `translate` ET `transform` : la touche shadcn descend par `active:translate-y-px`, et
+        Tailwind 4 l'écrit dans la propriété `translate`, pas dans `transform`. Ce bloc ne posait
+        que `transform: none` — il laissait donc descendre toutes les touches du produit ; seuls
+        les `<button>` nus de `surfaces.css`, qui passent par `transform`, s'arrêtaient. */
   button:active:not(:disabled) {
+    translate: none;
     transform: none;
   }
 
   /* 3. **La poignée du basculeur saute à sa position** au lieu de la parcourir. La piste, elle,
         continue de changer de teinte : c'est ce qui distingue allumé d'éteint pour qui regarde la
         couleur plutôt que la géométrie. */
-  .switch .knob {
-    transition: background 0.18s;
+  [data-slot="switch-thumb"] {
+    transition-property: background-color;
   }
 
   /* 4. **La jauge affiche la valeur, elle ne la rejoint pas.** Ici l'animation n'était pas du
@@ -891,5 +938,37 @@
         d'objet — c'est la même raison qui garde le fondu du voile en 1. */
   .grainRotor {
     transition: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════
+   COULEURS FORCÉES — ce que le contraste élevé de Windows efface, et ce qu'on lui rend
+   ═══════════════════════════════════════════════════════════════════════════════════════════
+
+   En couleurs forcées, le navigateur **retire toute `box-shadow`** et remplace les fonds par
+   `Canvas`. Or ce monde dessine ses reliefs en ombres internes — c'est le biseau. Trois matières
+   n'ont alors plus de bord du tout : le creux (`.creuset`), la garde d'une action dangereuse
+   (`.garde`), la piste de la jauge (`.jauge`) ; et la barre de la jauge, qui n'est qu'un fond,
+   disparaît — une préparation en cours ne se lisait plus.
+
+   Un `outline` et non une `border` : il prend la couleur système, et il ne touche pas à la mise
+   en page — une bordure d'un pixel aurait déplacé tout ce qui est posé dedans, dans ce seul mode,
+   là où personne ne regarde. Bloc HORS couche : il bat les couches `components` et `surfaces`.
+
+   Le focus des composants passe, lui, par `focus-visible:outline-transparent` sur chacun
+   (`button.tsx`, `select.tsx`, `checkbox.tsx`) : un contour transparent devient visible quand le
+   système impose sa couleur, alors que l'anneau en `box-shadow` disparaît. */
+@media (forced-colors: active) {
+  .creuset,
+  .garde,
+  .jauge {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  /* La barre EST la donnée : on la soustrait au forçage et on la peint de la couleur système de
+     ce qui est en cours, pas d'un vert que le thème a choisi. */
+  .jaugeBarre {
+    forced-color-adjust: none;
+    background: Highlight;
   }
 }

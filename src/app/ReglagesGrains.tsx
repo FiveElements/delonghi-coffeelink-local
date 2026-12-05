@@ -4,6 +4,7 @@ import PhotoGrains from "./PhotoGrains";
 import { ChoixTorrefaction } from "./VignetteGrains";
 import { Slider } from "@/ui/slider";
 import { Input } from "@/ui/input";
+import { ChampBorne } from "./RecipeEditor";
 
 /**
  * Le formulaire d'une **configuration de grains** : la photo, le nom, la torréfaction, les trois
@@ -125,20 +126,28 @@ export default function ReglagesGrains({
         />
       )}
 
-      {/* La limite de 20 caractères est celle de la machine, et `maxLength` la FAIT déjà : la phrase
-          qui la répétait sous le champ ne servait qu'à l'annoncer. Elle passe en infobulle, où elle
-          répond à qui se demande pourquoi la frappe s'arrête. */}
+      {/* La limite de 20 caractères est celle de la machine, et `maxLength` la FAIT déjà — mais une
+          borne que seule une infobulle dit est une frappe qui s'arrête sans raison, au doigt comme à
+          l'oreille. Elle se lit donc en compteur, sur la ligne de l'étiquette (pas de paragraphe de
+          plus au dos de la carte), relié au champ par `aria-describedby` ; l'infobulle garde le
+          *pourquoi*. */}
       <div className="row">
         {/* `grow` + `w-full` : seul dans sa rangée, entre une affiche pleine largeur et trois
             curseurs pleine largeur, un champ arrêté à la largeur par défaut d'un `<input>` se lisait
             comme un alignement manqué. */}
         <div className="grow">
-          <label htmlFor={`${prefixe}-nom`}>{t("name")}</label>
+          <div className="titreLigne">
+            <label htmlFor={`${prefixe}-nom`}>{t("name")}</label>
+            <span className="sub num aDroite" id={`${prefixe}-nom-n`}>
+              {t("nameCount", { count: valeur.name.length, max: 20 })}
+            </span>
+          </div>
           <Input
             id={`${prefixe}-nom`}
             className="w-full"
             value={valeur.name}
             maxLength={20}
+            aria-describedby={`${prefixe}-nom-n`}
             title={t("nameHint")}
             disabled={disabled}
             onChange={(e) => onChange({ ...valeur, name: e.target.value })}
@@ -192,7 +201,7 @@ export default function ReglagesGrains({
                 soulignement pointillé sur la plage, l'infobulle qui l'explique, et le même texte en
                 `sr-only` : retirer le mot de l'œil est une compaction, le retirer de l'oreille aurait
                 été une perte d'information. */}
-            <span className="nom">
+            <span className="nom" id={`${prefixe}-${cle}-l`}>
               {t(cle)}{" "}
               <span
                 className={"sub num" + (borne && !borne.verified ? " borneIncertaine" : "")}
@@ -211,14 +220,16 @@ export default function ReglagesGrains({
                 aria-label={`${t(cle)} (${borne?.min ?? 0}–${borne?.max ?? 1})`}
                 onValueChange={([v]) => onChange({ ...valeur, [cle]: v })}
               />
-              <Input
+              {/* Brouillon pendant la frappe, borné à la sortie : `Number("")` d'un champ vidé
+                  envoyait 0, hors de toute plage. Nommé par le libellé de la ligne. */}
+              <ChampBorne
                 className="w-[4.6rem] flex-none text-right"
-                type="number"
+                aria-labelledby={`${prefixe}-${cle}-l`}
                 min={borne?.min ?? 0}
                 max={borne?.max ?? 1}
                 value={valeur[cle]}
                 disabled={disabled}
-                onChange={(e) => onChange({ ...valeur, [cle]: Number(e.target.value) })}
+                onValider={(v) => onChange({ ...valeur, [cle]: v })}
               />
             </div>
           </div>
