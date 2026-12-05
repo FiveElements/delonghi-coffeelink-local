@@ -275,7 +275,8 @@ h2 {
 
    Depuis que la case est celle de Radix — un bouton, que `<label>` ne nomme pas — c'est
    `aria-labelledby` qui la relie a son texte, et ce texte ne bascule plus au clic. La cible
-   redevient la case seule : 18 px de dessin dans les 44 px que le composant se reserve. */
+   redevient la case seule : 16 px de dessin, et au doigt (`tactile:`) 44 px de cible que le
+   composant etend par un `::after` centre, sans grossir le dessin (`checkbox.tsx`). */
 .caseLibelle {
   display: inline-flex; align-items: center; gap: var(--s-2);
   min-height: var(--h-ctl);
@@ -456,11 +457,14 @@ button.danger { background: var(--rouge-verre); color: var(--rouge-encre); }
    scie, chacune posée là où le libellé qui la précède s'arrête. */
 .kv > .etire { justify-self: stretch; }
 .kv:last-child { border-bottom: none; }
+/* Dans un `<dl>`, la dernière rangée est `:last-child` du `<dl>`, pas de la carte : suivie d'une
+   note, elle perdait le tiret qui la séparait de cette note. */
+dl.kvListe:has(+ .note) > .kv:last-child { border-bottom: 1px dashed var(--rule); }
 /* Le libellé et la valeur gardent la MÊME taille : ils forment une ligne, et deux tailles dans une
    ligne de tableau cassent l'alignement optique qui fait tenir la colonne. Le ton les distingue. */
 .kv .k { color: var(--encre-douce); }
-/* **Une paire nom/valeur écrite comme telle.** Là où ces lignes sont de vraies paires — `/pilotage`
-   pour l'instant — la liste est un `<dl>`, chaque rangée un `<div className="kv">` (permis comme
+/* **Une paire nom/valeur écrite comme telle.** Là où ces lignes sont de vraies paires — `/pilotage` et
+   `/statistiques` — la liste est un `<dl>`, chaque rangée un `<div className="kv">` (permis comme
    groupe dans un `<dl>`), et ses deux cellules un `<dt>`/`<dd>`. L'appariement cesse alors d'être
    une affaire de colonnes : il est dans le balisage, donc lisible en linéaire. Reste à neutraliser
    ce que le navigateur ajoute de son côté — la marge de 40 px du `<dd>`, que la grille ne peut pas
@@ -652,9 +656,9 @@ button.mini::after {
    la migration : ce qu'un composant shadcn habille se peint en utilitaires, ce qu'aucun utilitaire
    n'exprime reste dans cette feuille.
 
-   Le voile, lui, reste ici : c'est un nœud sans composant à habiller, et il n'appartient à aucune
-   surface en particulier. */
-[data-slot="dialog-overlay"] { background: rgba(6, 7, 9, .62); }
+   Le voile a suivi le même chemin : il vivait ici (`[data-slot="dialog-overlay"]`) et perdait en
+   silence contre le `bg-black/50` que `dialog.tsx` pose en utilitaire. Il est maintenant sur
+   `DialogOverlay`. */
 
 /* ── Sélecteur de thème ────────────────────────────────────────────────────────────────────────
    Trois radios natives déguisées en segments. L'entrée reste dans le flux (masquée par
@@ -928,8 +932,8 @@ ol.listeFavoris > li:last-child { border-bottom: 0; }
 
 /* ── Le panneau de navigation, et le SEUL mouvement authored du produit ───────────────────────
    ═════════════════════════════════════════════════════════════════════════════════════════════
-   `<dialog>` + `showModal()` apporte le piège de focus, la touche Échap et le fond inerte sans une
-   ligne de JS — le même choix que pour les confirmations, pour la même raison.
+   `Sheet` (le `Dialog` de Radix) apporte le piège de focus, la touche Échap et le fond inerte —
+   le même composant que pour les confirmations, pour la même raison.
 
    **Il sort du bord gauche, et ce n'est pas un réflexe de tiroir.** C'est le bord où la marque est
    gravée dans le rail : le menu sort de là où le produit se nomme. Un panneau qui vient de la
@@ -944,9 +948,10 @@ ol.listeFavoris > li:last-child { border-bottom: 0; }
    classe. La règle générale : la matière et le mouvement vivent dans la feuille, la composition
    vit dans le composant.
 
-   `@starting-style` est ce qui donne un état de départ à un élément qui vient d'apparaître : sans
-   lui, `display: none → block` saute l'animation d'entrée et le panneau surgit d'un coup. C'est le
-   détail que presque personne n'écrit, et c'est lui qui fait toute la différence ici.
+   Le glissement lui-même est l'animation `enter` / `exit` de `tw-animate-css`, que `Sheet` arme
+   par `slide-in-from-left` / `slide-out-to-left`. ⚠️ **Sans le paquet importé dans
+   `globals.css`, ces classes ne génèrent rien** — aucun `@keyframes`, et les durées ci-dessous
+   s'appliquent à une animation qui n'existe pas : le panneau se téléportait, en silence.
    ═════════════════════════════════════════════════════════════════════════════════════════════ */
 /* **Le panneau de navigation — le seul mouvement authored du produit.**
 
@@ -980,11 +985,8 @@ ol.listeFavoris > li:last-child { border-bottom: 0; }
 [data-slot="sheet-content"].drawer[data-state="closed"] {
   animation-duration: .16s !important;
 }
-/* `--gravure` est la marque la plus sombre de CHAQUE finition : un voile qui suit le boîtier au
-   lieu d'un noir écrit en dur, qui posait une nuit sur l'aluminium clair. */
-[data-slot="sheet-overlay"] {
-  background: color-mix(in srgb, var(--gravure) 72%, transparent);
-}
+/* Le voile du panneau (`--gravure` à 72 %, qui suit la finition) est posé sur `SheetOverlay` :
+   écrit ici, il perdait contre le `bg-black/50` du composant. */
 
 /* ── Boutons à icône ─────────────────────────────────────────────────────────────────────────
    Le libellé se replie quand la CARTE est étroite, pas quand la fenêtre l'est : à 1 400 px de
@@ -1648,12 +1650,20 @@ ol.listeFavoris > li:last-child { border-bottom: 0; }
 .machineHead > .actions { flex: 0 0 auto; }
 /* **Sous 584 px, la carte machine passe en deux rangées explicites.**
    Les trois blocs demandent 76 (interrupteur) + 16 + 224 (identité, son `flex-basis`) + 16 + 180
-   (l'arrêt, libellé compris) = 512 px de contenu ; la carte en offre `largeur de fenêtre − 71`
-   (20 + 20 de page, 16 + 16 de carte). D'où 584 px, mesuré et non choisi.
+   (l'arrêt, libellé compris) = 512 px de contenu. D'où le seuil : moins de 512 px, mesuré et non
+   choisi.
+
+   ⚠️ **C'est la CARTE qu'on interroge, plus la fenêtre.** Le seuil était `@media (max-width:
+   583px)`, déduit de « fenêtre − 71 » (20 + 20 de page, 16 + 16 de carte) : vrai sur une page à
+   une colonne, faux dès que la carte n'occupe pas toute la largeur, et faux sur un écran bas où
+   `court:` ramène son rembourrage à 12 px. `.machineHead` vit dans la `Card variant="machine"`,
+   qui se déclare conteneur `carte` (`card.tsx`) : le conteneur mesure sa boîte de CONTENU, donc
+   les 512 px se comparent directement, sans arithmétique de marges. 583 − 71 = 512 : à fenêtre
+   pleine, la bascule tombe exactement au même pixel qu'avant.
    En dessous, `flex-wrap` faisait tomber l'arrêt sur une troisième ligne et le collait au bord —
    au bord gauche depuis qu'il n'a plus de marge automatique, au bord droit avant, jamais sous le
    titre. Or il qualifie la machine, pas l'interrupteur : sa colonne est celle de l'identité. */
-@media (max-width: 583px) {
+@container carte (max-width: 32rem) {
   .machineHead {
     display: grid; grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--s-4); row-gap: var(--s-3); align-items: center;
@@ -2114,6 +2124,26 @@ button.journalDir:not([data-slot])[aria-pressed="true"] {
 }
 .journalLignes { list-style: none; margin: 0; padding: 0; }
 .journalLigne + .journalLigne { border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent); }
+/* **Quatre cents lignes, une douzaine visibles.** `content-visibility: auto` saute la mise en page
+   et la peinture des lignes hors du cadre de 340 px ; `contain-intrinsic-size: auto …` leur réserve
+   une hauteur tant qu'elles n'ont jamais été rendues, puis retient la hauteur RÉELLE de leur
+   dernier rendu (le mot-clé `auto`) — un tiroir ouvert puis sorti du cadre garde la sienne, et la
+   barre de défilement ne saute pas.
+
+   La réserve est calculée, pas devinée : 4 + 4 px de rembourrage, plus la plus haute cellule — le
+   résumé, 14 px × 1,35 = 18,9 — plus le filet de 1 px, soit ~28 px ; mesurée dans Chrome à 800 px de
+   large : 29 px. Sous le pouce, deux niveaux : 8 + 8 + 16,2 + 2 + 18,9 + 1 ≈ 54 px (calculé, pas
+   mesuré — voir la media query du bas).
+
+   La grille n'en souffre pas : chaque ligne est SA propre grille sur `--journal-cols`, des pistes
+   fixes ou `minmax(0, …)` qu'aucune autre ligne ne dimensionne — l'en-tête reste aligné. Le
+   confinement de peinture rogne ce qui déborde de la ligne ; le seul débordement voulu, l'anneau de
+   focus, est déjà rentré (`outline-offset: -2px`). */
+.journalLigne {
+  --journal-ligne-h: 29px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto var(--journal-ligne-h);
+}
 /* Le corps de ligne EST la grille : le bouton doit donc porter le meme gabarit que l'en-tete, ce
    qu'il ne peut faire qu'en etant lui-meme la grille. `display: contents` l'aurait permis aussi,
    au prix de la zone cliquable — un bouton sans boite ne se survole pas.
@@ -2236,4 +2266,5 @@ button.journalBascule:not([data-slot]):focus-visible { outline-offset: -2px; }
      passe par la variable : la regle du `<button>` la relit, donc les deux faces suivent. */
   .journalBascule { grid-template-columns: var(--journal-cols); row-gap: 2px; --journal-pad: var(--s-2) var(--journal-marge); }
   .journalResume { grid-column: 1 / -1; }
+  .journalLigne { --journal-ligne-h: 54px; }
 }

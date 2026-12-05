@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { mfetch } from "../machine";
 import { echecAction, raisonEchec } from "../register";
@@ -206,16 +206,50 @@ export default function Statistiques() {
     return () => clearTimeout(id);
   }, [copie]);
 
-  const load = useCallback(async () => {
-    try {
-      setD(await mfetch("/api/stats").then((r) => r.json()));
-    } catch {
-      /* la page reste lisible avec ce qu'elle a déjà */
+  /**
+   * **Une lecture à la fois, et jamais d'écriture après le démontage.**
+   *
+   * Trois sources appellent `load` : le flux, la scrutation de repli toutes les 3 s, et la fin d'un
+   * balayage. Sur une liaison lente, la scrutation empilait des requêtes, et la dernière à RÉPONDRE
+   * — pas la dernière partie — écrivait l'état : un relevé plus vieux pouvait recouvrir un plus
+   * récent. Désormais un appel qui tombe pendant une lecture ne part pas : il demande UNE relance,
+   * faite dès que la lecture en cours revient, et il attend la même promesse — un `await load()`
+   * après un balayage rend donc la main sur des données postérieures à son appel, pas sur celles de
+   * la lecture qui était déjà en vol. Au démontage, le signal coupe la requête et rien n'est écrit.
+   */
+  const enVol = useRef<Promise<void> | null>(null);
+  const relancer = useRef(false);
+  const vivant = useRef<AbortController | null>(null);
+  const load = useCallback((): Promise<void> => {
+    if (enVol.current) {
+      relancer.current = true;
+      return enVol.current;
     }
+    const tour = async () => {
+      do {
+        relancer.current = false;
+        // Relu à chaque tour : en double montage (mode strict), le contrôleur a pu changer.
+        const signal = vivant.current?.signal;
+        try {
+          const j: Payload = await mfetch("/api/stats", { signal }).then((r) => r.json());
+          if (signal?.aborted) return;
+          setD(j);
+        } catch {
+          /* la page reste lisible avec ce qu'elle a déjà */
+        }
+      } while (relancer.current && !vivant.current?.signal.aborted);
+    };
+    enVol.current = tour().finally(() => {
+      enVol.current = null;
+    });
+    return enVol.current;
   }, []);
 
   useEffect(() => {
-    load();
+    const ac = new AbortController();
+    vivant.current = ac;
+    void load();
+    return () => ac.abort();
   }, [load]);
 
   /**
@@ -229,7 +263,7 @@ export default function Statistiques() {
   const scanning = !!d?.scan;
   useEffect(() => {
     if (live || !scanning) return;
-    const id = setInterval(load, 3000);
+    const id = setInterval(() => void load(), 3000);
     return () => clearInterval(id);
   }, [live, scanning, load]);
 
@@ -418,7 +452,7 @@ export default function Statistiques() {
 
   /** L'heure d'une lecture, en horloge et non en âge : c'est la comparaison de DEUX heures qui sert ici. */
   const heure = (ms: number | null | undefined) =>
-    ms ? new Date(ms).toLocaleTimeString(undefined, { hour12: false }) : "—";
+    ms ? new Date(ms).toLocaleTimeString("fr-FR", { hour12: false }) : "—";
   /* Le plus récent des horodatages de compteurs : c'est lui qui date le relevé `0xA2` face au `0xA1`. */
   const compteursAt = useMemo(() => {
     const v = Object.values(d?.readAt ?? {});
@@ -533,12 +567,18 @@ export default function Statistiques() {
         <>
           {derived && derived.total !== undefined && (
             <Card>
-              <div className="kv">
-                <span className="k">{t("totalBeverages")}</span>
-                <span className="valeur">
+              {/* **Les paires nom/valeur de cette page sont des `<dl>`**, pour la raison que `/pilotage`
+                  donne à sa carte « Liaison » : lu en linéaire, un `<div>` de `<span>` ne dit pas
+                  quel nombre va avec quel nom. Ici la paire est seule, donc le `.kv` EST la liste —
+                  l'envelopper ajouterait un niveau et lui ferait perdre son filet du bas, qu'il doit à
+                  la légende qui le suit. `kvListe` neutralise la marge du `<dl>`, `.kv > dd` celle
+                  du `<dd>`. */}
+              <dl className="kv kvListe">
+                <dt className="k">{t("totalBeverages")}</dt>
+                <dd className="valeur">
                   {fmt(derived.total)}
-                </span>
-              </div>
+                </dd>
+              </dl>
               <p className="legende">
                 {derived.complete ? t("totalNote") : t("totalPartial")}
               </p>
@@ -573,26 +613,28 @@ export default function Statistiques() {
             {d.known.length === 0 ? (
               <p className="sub">{t("noKnownYet")}</p>
             ) : (
-              d.known.map((k) => (
-                <div className="kv" key={k.id}>
-                  <span className="k">
-                    {statLabel(k.key)}{" "}
-                    <span className="sub num">
-                      {k.id}
-                    </span>
-                  </span>
-                  <span className="num">
-                    {fmt(k.value)}
-                    {k.unit ? ` ${k.unit}` : ""}
-                    {k.unit && (
-                      <span className="sub" title={t("rawHint")}>
-                        {" "}
-                        ({t("raw", { value: fmt(k.raw) })})
+              <dl className="kvListe">
+                {d.known.map((k) => (
+                  <div className="kv" key={k.id}>
+                    <dt className="k">
+                      {statLabel(k.key)}{" "}
+                      <span className="sub num">
+                        {k.id}
                       </span>
-                    )}
-                  </span>
-                </div>
-              ))
+                    </dt>
+                    <dd className="num">
+                      {fmt(k.value)}
+                      {k.unit ? ` ${k.unit}` : ""}
+                      {k.unit && (
+                        <span className="sub" title={t("rawHint")}>
+                          {" "}
+                          ({t("raw", { value: fmt(k.raw) })})
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             )}
             {derived?.hot !== undefined && d.stats["3003"] !== undefined && (
               <p className="note">
@@ -617,18 +659,18 @@ export default function Statistiques() {
             {unknownIds.length === 0 ? (
               <p className="sub">{t("unknownEmpty")}</p>
             ) : (
-              <div className="grilleBrute">
+              <dl className="grilleBrute kvListe">
                 {unknownIds.map((id) => (
                   <div className="kv" key={id}>
-                    <span className="k mono">
+                    <dt className="k mono">
                       {id}
-                    </span>
-                    <span className="num">
+                    </dt>
+                    <dd className="num">
                       {fmt(d.stats[String(id)])}
-                    </span>
+                    </dd>
                   </div>
                 ))}
-              </div>
+              </dl>
             )}
           </Card>
 
@@ -679,9 +721,10 @@ export default function Statistiques() {
                 return (
                   <div key={famille} role={titre ? "group" : undefined} aria-label={titre ?? undefined}>
                     {titre && <p className="etiquetteGroupe">{titre}</p>}
+                    <dl className="kvListe">
                     {lignes.map((c) => (
                       <div className="kv" key={c.prop}>
-                        <span className="k">
+                        <dt className="k">
                           {nomCompteur(c)} <span className="sub mono">{c.prop}</span>
                           {/* Marqué uniquement quand le nom NE vient PAS du binaire. Redire « APK »
                               sur les quatorze autres serait du bruit ; l'absence de marque est le
@@ -690,8 +733,8 @@ export default function Statistiques() {
                           {c.source === "eletta" && (
                             <span className="sub" title={t("namedFromEletta_title")}> · {t("namedFromEletta")}</span>
                           )}
-                        </span>
-                        <span className="num">
+                        </dt>
+                        <dd className="num">
                           {c.illisible || c.value === null ? (
                             <span className="sub">{t("namedUnreadable")}</span>
                           ) : (
@@ -703,17 +746,21 @@ export default function Statistiques() {
                               )}
                             </>
                           )}
-                        </span>
+                        </dd>
                         {/* La ventilation des compteurs en objet JSON (Striker). C'est elle qui porte
                             l'information ; la somme au-dessus n'en est qu'un résumé, et l'afficher
-                            seule reviendrait à jeter ce que la machine a pris la peine d'envoyer. */}
+                            seule reviendrait à jeter ce que la machine a pris la peine d'envoyer.
+                            Un second `<dd>` du même nom, puisqu'un `<dl>` n'admet rien d'autre :
+                            `mt-[var(--s-hair)]` rend la marge de `.legende`, que `.kv > dd` remet à
+                            zéro (même couche, plus spécifique). */}
                         {c.breakdown && (
-                          <p className="legende">
+                          <dd className="legende mt-[var(--s-hair)]">
                             {Object.entries(c.breakdown).map(([k, v]) => `${k} = ${String(v)}`).join(" · ")}
-                          </p>
+                          </dd>
                         )}
                       </div>
                     ))}
+                    </dl>
                   </div>
                 );
               })}
@@ -755,10 +802,10 @@ export default function Statistiques() {
             <p className="legende">
               {t("syncReadAt", { mots: heure(d.sync.at), compteurs: heure(compteursAt) })}
             </p>
-            <div className="grilleBrute">
+            <dl className="grilleBrute kvListe">
               {d.sync.words.map((w) => (
                 <div className="kv" key={w.id}>
-                  <span className={w.key ? "k" : "k mono"}>
+                  <dt className={w.key ? "k" : "k mono"}>
                     {w.key ? (
                       <>
                         {statLabel(w.key)} <span className="sub num">{w.id}</span>
@@ -766,8 +813,8 @@ export default function Statistiques() {
                     ) : (
                       w.id
                     )}
-                  </span>
-                  <span className="num">
+                  </dt>
+                  <dd className="num">
                     {fmt(w.value)}
                     {w.unit ? ` ${w.unit}` : ""}
                     {/* La seconde tronquée de l'app (`parameter.b() / 1000`, division ENTIÈRE) :
@@ -777,10 +824,10 @@ export default function Statistiques() {
                     {w.unit === "ms" && (
                       <span className="sub"> ({t("syncSeconds", { n: Math.trunc(w.value / 1000) })})</span>
                     )}
-                  </span>
+                  </dd>
                 </div>
               ))}
-            </div>
+            </dl>
             <p className="note">{t("syncSpaces")}</p>
           </Card>
         </section>

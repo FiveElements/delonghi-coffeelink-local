@@ -168,6 +168,12 @@ export default function Nav() {
    *
    * `aria-current` porte l'état pour qui n'a pas la lampe : le témoin est `aria-hidden`, donc il
    * n'existe que pour l'œil, et l'annonce passe par l'attribut.
+   *
+   * ⚠️ **En couleurs forcées (contraste élevé de Windows), la lampe s'éteint** : le navigateur
+   * remplace le fond ambre par celui du système et la couleur d'encre par celle du texte — l'entrée
+   * courante devenait indiscernable des autres. Le soulignement épais est ce qui survit à ce mode
+   * (une décoration de texte prend la couleur forcée, elle ne disparaît pas) ; il n'existe que là,
+   * `forced-colors:`, pour ne pas doubler la lampe dans le rendu ordinaire.
    */
   const liens = entries.map((e) => {
     const courant = chemin === e.href;
@@ -186,7 +192,9 @@ export default function Nav() {
         <span
           className={cn(
             "serigraphie transition-colors",
-            courant ? "text-encre" : "group-hover:text-encre",
+            courant
+              ? "text-encre forced-colors:underline forced-colors:decoration-2 forced-colors:underline-offset-4"
+              : "group-hover:text-encre",
           )}
         >
           {t(e.key)}
@@ -215,7 +223,9 @@ export default function Nav() {
       {/* `min-w-0` est une ceinture : même si un jour une entrée s'allonge au-delà du seuil mesuré,
           le rail se comprime au lieu de pousser la page — un défilement latéral sur une surface de
           pilotage est le pire des deux maux. */}
-      <nav className="hidden min-w-0 flex-1 items-center justify-end gap-1 rail:flex">
+      {/* Nommée comme celle du tiroir : une seule des deux est rendue à la fois (`display: none`
+          retire l'autre de l'arbre d'accessibilité), donc le même nom ne se lit jamais en double. */}
+      <nav aria-label={t("menuLabel")} className="hidden min-w-0 flex-1 items-center justify-end gap-1 rail:flex">
         {/* Le sélecteur n'apparaît qu'à partir de deux machines : avec une seule, il n'offre aucun
             choix et ne ferait que du bruit. */}
         {machines.length > 1 && selecteurMachine}
@@ -232,6 +242,9 @@ export default function Nav() {
           size="commande"
           aria-label={t("openMenu")}
           aria-expanded={ouvert}
+          /* Le panneau n'est monté qu'ouvert : fermé, la cible est absente, ce que les
+             technologies d'assistance tolèrent — c'est ce que fait le déclencheur de Radix. */
+          aria-controls="menu-navigation"
           onClick={() => setOuvert(true)}
         >
           <Icone nom="menu" taille={20} />
@@ -253,7 +266,7 @@ export default function Nav() {
         en dur qui posait une nuit sur l'aluminium clair.
       */}
       <Sheet open={ouvert} onOpenChange={setOuvert}>
-        <SheetContent side="left" className="drawer grille" aria-label={t("menuLabel")} showCloseButton={false}>
+        <SheetContent id="menu-navigation" side="left" className="drawer grille" aria-label={t("menuLabel")} showCloseButton={false}>
           <SheetTitle className="sr-only">{t("menuLabel")}</SheetTitle>
         <div className="flex h-full flex-col">
           <div className="brosse flex items-center gap-2 border-b border-gravure bg-releve px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">

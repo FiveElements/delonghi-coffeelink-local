@@ -678,9 +678,17 @@ export default function Dashboard() {
                       comporte mal. Sans boisson connue (file ecoulee, ou boisson lancee au panneau
                       de la machine), on retombe sur les octets en clair : mieux vaut une valeur
                       brute qu'une ligne vide. */}
+                  {/* ⚠️ **L'infobulle ne suffisait pas : ces octets sont une DONNÉE.** Un `title` sur un
+                      `<span>` n'est atteignable ni au doigt ni au clavier, et un lecteur d'écran ne
+                      le lit pas de façon fiable. Ils restent hors de la vue — la raison est juste
+                      au-dessus — mais entrent dans le texte, en `sr-only`. */}
                   {derniereBoisson ? (
                     <span title={t("monitorProgressRaw", { percent: mon.pourcent ?? -1, f: mon.fonction ?? -1, e: mon.etape ?? -1 })}>
                       {derniereBoisson}
+                      <span className="sr-only">
+                        {" · "}
+                        {t("monitorProgressRaw", { percent: mon.pourcent ?? -1, f: mon.fonction ?? -1, e: mon.etape ?? -1 })}
+                      </span>
                     </span>
                   ) : (
                     <span className="sub mono">
@@ -732,12 +740,18 @@ export default function Dashboard() {
           <Button type="button" variant="discret-arret" size="commande"
             className="iconBtn"
             disabled={busy || !arretPossible}
+            aria-describedby={arretPossible ? undefined : "arret-indisponible"}
             onClick={stop}
             title={arretPossible ? tp("stopTitle") : t("stopUnavailable")}>
             <Icone nom="arreter" />
             <span className="lbl">{t("stopPreparation")}</span>
           </Button>
         </div>
+        {/* **La raison d'un arrêt éteint se LIT, elle ne se survole pas.** Un bouton `disabled` ne
+            prend pas le focus et son `title` ne s'affiche pas au doigt : la phrase n'était
+            accessible à personne d'autre qu'une souris immobile. Légende sous la rangée, désignée
+            par le bouton, absente dès que l'arrêt redevient possible. */}
+        {!arretPossible && <p id="arret-indisponible" className="legende">{t("stopUnavailable")}</p>}
 
         {/* **Séparé des trois au-dessus, et c'est le point.** Ces trois-là agissent sur l'appareil ;
             celui-ci ne fait que demander. Les mettre dans la même rangée aurait donné le même poids

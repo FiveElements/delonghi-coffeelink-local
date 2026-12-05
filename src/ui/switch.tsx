@@ -29,11 +29,21 @@ import { cn } from "@/ui/cn"
  * Piste et poignée sont au rayon du boîtier (`--r-touche`, 2 px) et non en `rounded-full` : une
  * bascule d'appareil est un patin qui coulisse dans un creux, pas une pilule. C'est ce qui la fait
  * appartenir à la même famille que le curseur, qui coulisse dans le même creux.
+ *
+ * ── Et elle se DIT, pas seulement elle se dessine ─────────────────────────────────────────────
+ *
+ * `data-inconnu` ne parle qu'à l'œil : Radix expose `aria-checked="false"`, donc un lecteur d'écran
+ * annonçait « désactivé » — exactement l'affirmation que la poignée centrée refuse de faire. Et
+ * `aria-checked="mixed"` n'est pas permis sur `role="switch"`. L'état inconnu passe donc par la
+ * DESCRIPTION : un texte `hidden` dans le bouton, désigné par `aria-describedby`. `hidden` le
+ * retire du nom calculé (un `<label>` englobant ne l'avale pas) ; une référence directe le lit
+ * quand même. Le libellé est une prop, `libelleInconnu`, pour qui voudrait le traduire.
  */
 function Switch({
   className,
   size = "default",
   inconnu = false,
+  libelleInconnu = "état inconnu",
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root> & {
   /** `sm` est la ligne de réglage ; `default` est la commande principale du tableau de bord. */
@@ -45,7 +55,11 @@ function Switch({
    * continuerait d'affirmer « allumée » alors que plus rien ne le dit.
    */
   inconnu?: boolean
+  /** Ce que la description accessible dit de l'état inconnu. */
+  libelleInconnu?: string
 }) {
+  const idInconnu = React.useId()
+  const decrit = [props["aria-describedby"], inconnu ? idInconnu : null].filter(Boolean).join(" ") || undefined
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
@@ -71,7 +85,13 @@ function Switch({
         className
       )}
       {...props}
+      aria-describedby={decrit}
     >
+      {inconnu && (
+        <span id={idInconnu} hidden>
+          {libelleInconnu}
+        </span>
+      )}
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         /**
@@ -87,7 +107,9 @@ function Switch({
          * `inconnu` est une prop, donc la branche est connue au rendu. Une seule règle s'applique.
          */
         className={cn(
-          "pointer-events-none absolute block rounded-touche ring-0 transition-[transform,background-color,left] duration-[180ms]",
+          /* `translate` est dans la liste : Tailwind 4 écrit `translate-x-*` dans cette propriété,
+             pas dans `transform`. Sans elle, la poignée sautait d'un bord à l'autre. */
+          "pointer-events-none absolute block rounded-touche ring-0 transition-[translate,transform,background-color,left] duration-[180ms]",
           "shadow-[inset_0_1px_0_0_var(--color-arete-haute),0_1px_2px_-1px_var(--color-arete-basse)]",
           "group-data-[size=sm]/switch:size-5 group-data-[size=default]/switch:size-[34px]",
           "tactile:group-data-[size=sm]/switch:size-7",

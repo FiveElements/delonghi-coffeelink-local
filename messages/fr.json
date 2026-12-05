@@ -2,7 +2,8 @@
   "app": {
     "brand": "De'Longhi LAN",
     "title": "De'Longhi LAN — pilotage local",
-    "description": "Serveur LAN mode Ayla + pilotage ECAM 610.75.MB"
+    "description": "Serveur LAN mode Ayla + pilotage ECAM 610.75.MB",
+    "skipToContent": "Aller au contenu"
   },
   "nav": {
     "beverages": "Boissons",
@@ -254,7 +255,8 @@
     "value_temperature_0": "basse",
     "value_temperature_1": "moyenne",
     "value_temperature_2": "haute",
-    "value_temperature_3": "maximale"
+    "value_temperature_3": "maximale",
+    "outOfRange": "Valeur hors bornes : saisissez un entier entre {min} et {max}."
   },
   "profiles": {
     "heading": "Profils",
@@ -324,7 +326,8 @@
     "moveDown": "Descendre",
     "customsNote": "Un nom par défaut (« Perso 2 ») ne veut pas dire que la recette est configurée : la machine nomme tous les emplacements d'office. Pour savoir lesquels contiennent vraiment quelque chose, regarder leurs bornes sur la page Boissons — un emplacement vierge y a des défauts non définis.",
     "iconColumn": "Icône",
-    "pushWaiting": "lecture en cours sur la machine — la page se met à jour d'elle-même"
+    "pushWaiting": "lecture en cours sur la machine — la page se met à jour d'elle-même",
+    "nameRequired": "Le nom est vide : saisissez-en un avant d'écrire."
   },
   "recipes": {
     "heading": "Recettes",
@@ -769,7 +772,8 @@
     "note_neufTempClaire": "Torréfaction claire ou moyenne : température 2. C'est la torréfaction qui règle la température, et ses quatre niveaux ne donnent que deux résultats.",
     "note_neufTempFoncee": "Torréfaction foncée ou très foncée : température 1, un cran de moins. Un grain foncé libère déjà son amertume sans eau brûlante.",
     "note_neufAromeClaire": "Torréfaction claire ou moyenne : arôme 4, le plus corsé des deux paliers.",
-    "note_neufAromeFoncee": "Torréfaction foncée ou très foncée : arôme 3."
+    "note_neufAromeFoncee": "Torréfaction foncée ou très foncée : arôme 3.",
+    "nameCount": "{count} / {max} caractères"
   },
   "stat": {
     "beverageBlack": "boissons sans lait",
@@ -1011,7 +1015,8 @@
     "revoked": "révoqué",
     "revokeConfirm": "Révoquer le jeton « {name} » ?",
     "revokeWarn": "Toute connexion MCP utilisant ce jeton sera immédiatement rejetée.",
-    "revokedNote": "Jeton « {name} » révoqué."
+    "revokedNote": "Jeton « {name} » révoqué.",
+    "nameRequired": "Donnez un nom au jeton avant de le créer."
   },
   "confirmations": {
     "heading": "Confirmations",

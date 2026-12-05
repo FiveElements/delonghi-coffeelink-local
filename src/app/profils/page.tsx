@@ -76,19 +76,32 @@ function Editeur({
   t: (k: string, v?: Record<string, string | number>) => string;
   tc: (k: string, v?: Record<string, string | number>) => string;
 }) {
+  /** Vrai après un « Écrire » sans nom — jamais avant : un champ qu'on n'a pas encore rempli n'est pas une faute. */
+  const [vide, setVide] = useState(false);
+  const idNom = `nom-${edition.kind}-${edition.index}`;
   return (
     <div className="note">
       <div className="row">
         <div className="champBloc">
           <label htmlFor={`nom-${edition.kind}-${edition.index}`}>{t("renameLabel")}</label>
           <Input
-            id={`nom-${edition.kind}-${edition.index}`}
+            id={idNom}
             className="champ"
             value={edition.name}
             maxLength={10}
-            onChange={(e) => setEdition({ ...edition, name: e.target.value })}
+            onChange={(e) => {
+              setEdition({ ...edition, name: e.target.value });
+              if (e.target.value.trim()) setVide(false);
+            }}
             placeholder={t("renamePlaceholder")}
+            aria-invalid={vide || undefined}
+            aria-describedby={(vide ? `${idNom}-err ` : "") + `${idNom}-n`}
           />
+          {vide && (
+            <span className="status err" id={`${idNom}-err`}>
+              {t("nameRequired")}
+            </span>
+          )}
         </div>
         {/* L'icône est un numéro dans un jeu propre au modèle (`profile_icons_set`), pas une image
             que nous saurions dessiner : on montre le nombre, et on dit d'où il vient. */}
@@ -102,17 +115,34 @@ function Editeur({
             max={255}
             value={edition.icon}
             onChange={(e) => setEdition({ ...edition, icon: e.target.value })}
+            aria-describedby={`${idNom}-n`}
           />
         </div>
       </div>
       <div className="row">
-        <Button type="button" variant="neutre" size="commande" className="iconBtn" disabled={busy || !edition.name.trim()} onClick={onEcrire}>
+        {/* Plus grisé pour un nom vide : un bouton éteint ne dit pas pourquoi. Le refus s'affiche
+            sous le champ, relié à lui, et rien ne part vers la confirmation. */}
+        <Button
+          type="button"
+          variant="neutre"
+          size="commande"
+          className="iconBtn"
+          disabled={busy}
+          onClick={() => {
+            if (edition.name.trim()) return onEcrire();
+            setVide(true);
+            document.getElementById(idNom)?.focus();
+          }}
+        >
           <Icone nom="ecrire" />
           <span className="lbl">{t("renameWrite")}</span>
         </Button>
         <Button type="button" variant="discret" size="coquille"  disabled={busy} onClick={() => setEdition(null)}>{tc("cancel")}</Button>
       </div>
-      <p className="legende">{t("renameNote")}</p>
+      {/* Reliée aux deux champs : elle dit que nom et icône partent ensemble. La borne de 10
+          caractères, elle, est déjà dans l'étiquette visible (« Nom (10 caractères) »), donc dans
+          le nom accessible. */}
+      <p className="legende" id={`${idNom}-n`}>{t("renameNote")}</p>
     </div>
   );
 }

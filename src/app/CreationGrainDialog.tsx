@@ -233,7 +233,11 @@ export default function CreationGrainDialog({
         * dimensionne sa colonne unique sur le contenu le plus large : la largeur minimale du tableau
         * l'étirait à 568 px dans une boîte de 510, et tout débordait à droite, en silence.
         */}
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[34rem] flex-col sm:max-w-[34rem]">
+      {/* **Un clic à côté ne jette plus le parcours, une fois commencé** — même règle que
+          `AffinageDialog`, qui dit pourquoi Échap, lui, ferme toujours. Ici « commencé » compte aussi
+          une réponse changée à l'étape 0 : le mélange est la seule saisie de cette étape. */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[34rem] flex-col sm:max-w-[34rem]"
+        onInteractOutside={(e) => { if (etape > 0 || melange !== 1) e.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle>{t("presetNew")}</DialogTitle>
           <DialogDescription>{t("refineStep", { n: etape + 1, total: ETAPES })}</DialogDescription>

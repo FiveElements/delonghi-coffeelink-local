@@ -233,7 +233,15 @@ export default function AffinageDialog({
           intention, pas le résultat — c'est laissé tel quel parce que son contenu tient dans 512 et
           que l'élargir n'aurait aucun bénéfice, mais le prochain qui écrira une largeur ici doit
           savoir qu'il lui faut aussi le `sm:`. `CreationGrainDialog` le fait, et dit pourquoi. */}
-      <DialogContent className="max-w-[34rem]">
+      {/* **Un clic à côté ne jette plus le parcours, une fois commencé.** La page démonte ce dialogue
+          à la fermeture : un clic sur le voile, sur un écran tactile où le dialogue ne laisse qu'une
+          marge étroite, effaçait la mesure, la crema et le goût sans un mot. Dès l'étape 1, le voile
+          ne ferme donc plus rien. Échap, lui, ferme toujours, et c'est voulu : c'est la sortie que le
+          clavier attend d'un dialogue (`verif-surfaces.ts` l'exige), un geste délibéré et non un
+          effleurement — la retenir piégerait qui navigue au clavier, la confirmer ajouterait un
+          second dialogue pour un questionnaire qui se refait en trois clics. La croix reste aussi. */}
+      <DialogContent className="max-w-[34rem]"
+        onInteractOutside={(e) => { if (etape > 0) e.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle>{t("refineHeading", { name: nom })}</DialogTitle>
           <DialogDescription>{t("refineStep", { n: etape + 1, total: ETAPES })}</DialogDescription>

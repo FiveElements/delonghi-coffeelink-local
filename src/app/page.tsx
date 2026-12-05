@@ -1125,6 +1125,10 @@ function PowerCard({
                 seule chose qui empêchait de faire un café. Voir `splitSensors`. */}
             {capteurs.attention.length > 0 && (
               <Badge variant="arret" title={t("sensorsAttention")}>
+                {/* Le rouge seul disait « à traiter » ; l'oreille ne le reçoit pas. La phrase du
+                    `title` est donc lue avant la liste — c'est elle qui sépare ce que la machine
+                    RÉCLAME de ce qu'elle rapporte, dans la pastille d'à côté. */}
+                <span className="sr-only">{t("sensorsAttention")} </span>
                 {capteurs.attention.map((sw) => sensorLabel(sw, tsens)).join(" · ")}
               </Badge>
             )}
@@ -1172,9 +1176,19 @@ function PowerCard({
                
                 href="/beans"
                 title={t("beanDisagreeHint", { sync: bean.disagree.sync, flag: bean.disagree.flag })}
+                aria-describedby="grain-incertain-detail"
               >
                 {t("beanDisagree")}
               </a></Badge>
+            )}
+            {/* **Les deux index du désaccord sont une DONNÉE, pas un « pourquoi ».** Ils ne vivaient
+                que dans le `title` du lien : rien au doigt, et rien de garanti pour un lecteur
+                d'écran. Le lien garde son nom court (« grain incertain »), et la phrase qui dit
+                quelle lecture désigne quel grain lui est rattachée en description. */}
+            {bean?.disagree && (
+              <span id="grain-incertain-detail" className="sr-only">
+                {t("beanDisagreeHint", { sync: bean.disagree.sync, flag: bean.disagree.flag })}
+              </span>
             )}
             <Badge variant={status?.session?.active ? "marche" : "arret"}>
               {status?.session?.active ? t("lanSession") : t("noSession")}
@@ -1204,6 +1218,7 @@ function PowerCard({
             disabled={busy || !stopAvailable}
             aria-busy={working || undefined}
             aria-label={t("stop")}
+            aria-describedby={stopAvailable ? undefined : "arret-indisponible"}
             onClick={onStop}
             title={stopAvailable ? t("stopTitle") : t("stopUnavailable")}
           >
@@ -1212,6 +1227,14 @@ function PowerCard({
           </Button>
         </div>
       </div>
+      {/* **Pourquoi l'arrêt est éteint, en toutes lettres.** La raison ne vivait que dans le `title`
+          d'un bouton `disabled` : un bouton désactivé ne prend pas le focus et un `title` ne
+          s'affiche pas au doigt — sur la tablette comme au clavier, la réponse n'existait pas. Elle
+          sort donc sous la plaque, en légende, et le bouton la désigne (`aria-describedby`). Hors de
+          `.garde` et non dedans : la garde est en `flex: 0 0 auto`, une phrase l'aurait étirée sur
+          toute la largeur de la carte. Absente dès que l'arrêt est possible — elle n'a plus rien à
+          expliquer, et c'est le bouton rouge qui parle. */}
+      {!stopAvailable && <p id="arret-indisponible" className="legende">{t("stopUnavailable")}</p>}
 
       {/* **La progression, montée en permanence et vide au repos.** Une région `role="status"`
           créée en même temps que son contenu n'est pas annoncée — seule une modification À

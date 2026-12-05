@@ -70,6 +70,24 @@ function fichierTorrefaction(niveau: number | null | undefined): string | undefi
   return (GRAINS.torrefaction as Record<string, string>)[String(niveau)];
 }
 
+/**
+ * **Les dimensions INTRINSÈQUES des deux jeux importés**, posées en `width` / `height` sur chaque
+ * `<img>` pour que le navigateur réserve le rapport avant d'avoir lu un octet — sans elles, un
+ * rail ou un questionnaire se décale quand les images arrivent (CLS). Le CSS garde la taille
+ * d'AFFICHAGE : chaque classe qui les reçoit fixe une hauteur avec `width: auto`, ou les deux.
+ *
+ * Mesurées sur `public/grains/*.png` le 2026-12-05 (147 × 132 pour les quatre torréfactions,
+ * 88 × 64 pour les trois cremas), et non lues dans `bean-images.json`, qui ne les porte pas. Si
+ * `scripts/import-bean-images.ts` rapporte un jour un autre format, seul le rapport réservé sera
+ * faux — l'image s'affiche quand même à la taille que le CSS lui donne.
+ */
+const DIM_TORREFACTION = { width: 147, height: 132 } as const;
+const DIM_CREMA = { width: 88, height: 64 } as const;
+/* Une photo de cette maison est au `FORMAT_IMAGE` (`PhotoGrains`) ; une photo venue du cloud est
+   en 5:3, mais l'affiche la pose en `width/height: 100 %` + `contain`, donc le rapport annoncé ne
+   déforme rien : il ne sert qu'à réserver la place. */
+const DIM_PHOTO = { width: FORMAT_IMAGE.largeur, height: FORMAT_IMAGE.hauteur } as const;
+
 /** Le fichier d'un aspect de crema. Mêmes identifiants que `bean-adapt.ts` : 1, 2, 3. */
 function fichierCrema(niveau: number | null | undefined): string | undefined {
   if (niveau === null || niveau === undefined) return undefined;
@@ -89,6 +107,7 @@ export function VignetteGrains({
   repli = null,
   className = "bevVignette",
   classNameRoast,
+  prioritaire = false,
 }: {
   photo?: string | null;
   roast?: number | null;
@@ -106,6 +125,14 @@ export function VignetteGrains({
    * les grains du bord. Retombe sur `className`, qui reste le cas courant.
    */
   classNameRoast?: string;
+  /**
+   * L'image est-elle la candidate au **plus grand rendu** (LCP) de la page ?
+   *
+   * Vrai pour la PREMIÈRE affiche de `/beans` seulement : `loading="lazy"` y retardait l'image
+   * même qui mesure le chargement, et `fetchPriority="high"` la fait passer devant la rafale des
+   * autres. Sur toutes les cartes, la priorité ne voudrait plus rien dire.
+   */
+  prioritaire?: boolean;
 }) {
   /* Deux drapeaux et non un : une photo illisible doit retomber sur la TORRÉFACTION, pas
      directement sur les initiales. Un seul état les confondrait, et le repli sauterait un
@@ -124,7 +151,9 @@ export function VignetteGrains({
         alt=""
         aria-hidden="true"
         className={className}
-        loading="lazy"
+        {...DIM_PHOTO}
+        loading={prioritaire ? "eager" : "lazy"}
+        fetchPriority={prioritaire ? "high" : "auto"}
         decoding="async"
         onError={() => setPhotoAbsente(true)}
       />
@@ -140,7 +169,9 @@ export function VignetteGrains({
         src={urlGrain(fichier)}
         alt={t("roastAlt", { level: libelles[roast as number] })}
         className={classNameRoast ?? className}
-        loading="lazy"
+        {...DIM_TORREFACTION}
+        loading={prioritaire ? "eager" : "lazy"}
+        fetchPriority={prioritaire ? "high" : "auto"}
         decoding="async"
         onError={() => setGrainAbsent(true)}
       />
@@ -181,10 +212,13 @@ export function AfficheGrain({
   nom,
   photo = null,
   roast = null,
+  prioritaire = false,
 }: {
   nom: string;
   photo?: string | null;
   roast?: number | null;
+  /** Voir `VignetteGrains` : la première affiche de la page seulement. */
+  prioritaire?: boolean;
 }) {
   return (
     /* `brosse` vient de `globals.css` : l'aluminium brossé du boîtier, la matière du fond du creux.
@@ -196,6 +230,7 @@ export function AfficheGrain({
         roast={roast}
         className="afficheGrainPhoto"
         classNameRoast="afficheGrainDessin"
+        prioritaire={prioritaire}
         repli={<Monogramme nom={nom} />}
       />
     </div>
@@ -272,6 +307,7 @@ export function ChoixTorrefaction({
                     src={urlGrain(fichier)}
                     alt=""
                     className="h-8 w-auto max-w-full object-contain"
+                    {...DIM_TORREFACTION}
                     loading="lazy"
                     decoding="async"
                   />
@@ -312,6 +348,7 @@ export function ImageTorrefaction({ niveau, className = "" }: { niveau: number; 
       alt=""
       aria-hidden="true"
       className={className}
+      {...DIM_TORREFACTION}
       loading="lazy"
       decoding="async"
       onError={() => setAbsente(true)}
@@ -337,6 +374,7 @@ export function ImageCrema({ niveau, className = "" }: { niveau: number; classNa
       alt=""
       aria-hidden="true"
       className={className}
+      {...DIM_CREMA}
       loading="lazy"
       decoding="async"
       onError={() => setAbsente(true)}

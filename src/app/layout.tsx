@@ -68,6 +68,12 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  /* Un indice PRÉCOCE, pas une décision : il dit au navigateur, avant même la feuille de style,
+     que les deux finitions existent — donc pas de fond blanc de chargement sur une tablette réglée
+     en sombre. Le choix réel reste au CSS (`color-scheme` posé par `globals.css` selon
+     `data-theme` ou la préférence du système), qui l'emporte dès qu'il est lu : un choix explicite
+     du sélecteur n'est donc jamais contredit par cette balise. */
+  colorScheme: "light dark",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#bcbcb7" },
     { media: "(prefers-color-scheme: dark)", color: "#26282a" },
@@ -76,13 +82,22 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("app");
-  return { title: t("title"), description: t("description") };
+  /* Le gabarit est ce qui donne un titre PROPRE à chaque page : les pages sont des composants
+     clients, qui ne peuvent pas exporter de métadonnées — chaque segment a donc un `layout.tsx`
+     serveur réduit à son titre, et ce gabarit y accole la marque. Sans lui, onze onglets ouverts
+     portaient le même nom, et l'historique comme un lecteur d'écran ne distinguaient plus rien.
+     L'accueil (le catalogue, à la racine) garde le titre complet par `default`. */
+  return {
+    title: { default: t("title"), template: `%s · ${t("brand")}` },
+    description: t("description"),
+  };
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
   const messages = await getMessages();
-  const brand = (await getTranslations("app"))("brand");
+  const tApp = await getTranslations("app");
+  const brand = tApp("brand");
 
   return (
     /* `suppressHydrationWarning` : le script en ligne ci-dessous pose `data-theme` AVANT
@@ -116,6 +131,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body className="grille min-h-dvh bg-boitier text-encre">
         <div hidden dangerouslySetInnerHTML={{ __html: CONTRAT_DIRECTION }} />
+        {/*
+          **Le lien d'évitement**, premier arrêt de tabulation de chaque page : sans lui, le clavier
+          traverse la marque, dix entrées de rail et le sélecteur de thème avant la première
+          commande — à chaque chargement, puisque la navigation recharge la page. Invisible au
+          repos, il apparaît au focus. Sa matière est en utilitaires SUR l'élément, pas dans
+          `surfaces.css` : `utilities` bat `surfaces` quoi qu'il arrive (voir `globals.css`).
+        */}
+        <a
+          href="#contenu"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-[max(0.5rem,env(safe-area-inset-left))]
+                     focus:top-[max(0.5rem,env(safe-area-inset-top))] focus:z-50 focus:rounded-touche
+                     focus:border focus:border-gravure focus:bg-releve focus:px-3 focus:py-2 focus:text-encre
+                     focus:outline-2 focus:outline-offset-2 focus:outline-ambre"
+        >
+          {tApp("skipToContent")}
+        </a>
         {/* Les pages sont des composants clients : le provider leur passe le catalogue. */}
         <NextIntlClientProvider locale={locale} messages={messages}>
           {/*
@@ -151,8 +182,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <ThemeToggle />
             </div>
           </header>
+          {/* `tabIndex={-1}` : une cible d'ancre non focalisable déplace la vue mais pas le focus
+              dans tous les navigateurs — la tabulation suivante repartirait du rail. Le contour est
+              retiré parce que `<main>` n'est pas une commande : seul le lien qui y mène en porte un. */}
           <main
-            className="mx-auto w-full max-w-[1440px]
+            id="contenu"
+            tabIndex={-1}
+            className="outline-none mx-auto w-full max-w-[1440px]
                        px-[max(var(--s-3),env(safe-area-inset-left))]
                        pb-[max(var(--s-6),env(safe-area-inset-bottom))] pt-4"
           >

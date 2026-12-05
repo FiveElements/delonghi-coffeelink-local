@@ -7512,6 +7512,19 @@ createServer((req, res) => {
   if (PROXY.actif && u.split("?")[0] === "/regtoken.json") return handleAppRegtoken(req, res).catch(echecRequete(res));
   if (PROXY.actif && u.split("?")[0] === "/local_reg.json") return handleAppReg(req, res).catch(echecRequete(res));
   if (u.startsWith("/local_lan/")) return handleLan(req, res).catch(echecRequete(res));
+  // **Plus rien ci-dessous n'est un chemin de la machine** : ce sont les pages, `/api` et `/mcp`,
+  // c'est-à-dire ce qu'un navigateur charge. D'où les deux en-têtes anti-cadre, posés UNE fois ici
+  // (`setHeader` : `raw()`, le flux SSE et le handler Next les fusionnent dans leur `writeHead`).
+  //
+  // Contre le **détournement de clic**, que `gardeNavigateur` ne voit pas : elle refuse la requête
+  // FORGÉE par une autre origine, mais une page tierce qui encadre la VRAIE interface, invisible
+  // sous un faux bouton, fait cliquer l'utilisateur lui-même — la requête part alors de notre
+  // origine, avec notre `Origin`, et passe. Or ici un clic prépare un café ou lance un rinçage.
+  // `'self'` et non `'none'` : un encadrement par l'interface elle-même reste permis. Le doublon
+  // `X-Frame-Options` couvre les navigateurs qui ignorent `frame-ancestors`. Pas de CSP de script :
+  // elle exigerait les nonces de Next, hors de ce point.
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
   const mcp = u === "/mcp" || u.startsWith("/mcp?");
   if (mcp || u.startsWith("/api/")) {
     const refus = gardeNavigateur(req);

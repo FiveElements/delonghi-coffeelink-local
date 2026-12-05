@@ -138,6 +138,19 @@ export default function Reglages() {
     return Number.isFinite(n) ? Math.min(Math.max(n as number, r.min), r.max) : r.min;
   };
 
+  /**
+   * **Une valeur saisie hors de la plage n'est jamais proposée à la confirmation.** `min` / `max`
+   * sur le champ ne bornent que les flèches ; la frappe passe outre, et le dialogue aurait demandé
+   * d'écrire 300 dans un réglage qui s'arrête à 255. Seul un brouillon non vide est jugé : il n'existe
+   * qu'après une interaction, donc un réglage jamais touché n'est jamais marqué invalide.
+   */
+  const horsBornes = (r: Reglage) => {
+    const brut = brouillon[r.cle];
+    if (brut === undefined || brut === "") return false;
+    const n = Number(brut);
+    return !Number.isInteger(n) || n < r.min || n > r.max;
+  };
+
   const reglages = d?.reglages ?? [];
   const dispo = reglages.filter((r) => r.supporte || r.bits?.some((b) => b.supporte));
   const absents = reglages.filter((r) => !r.supporte && !r.bits?.some((b) => b.supporte));
@@ -185,7 +198,7 @@ export default function Reglages() {
                   <dl className="kvListe">
                     {r.bits.filter((b) => b.supporte).map((b) => (
                       <div className="kv" key={b.cle}>
-                        <dt className="k">{nom(b.cle)}</dt>
+                        <dt className="k" id={`b-${r.addr}-${b.cle}`}>{nom(b.cle)}</dt>
                         <dd className="titreLigne">
                           {/* `inconnu` plutôt que « décoché » quand la valeur n'a pas été lue : un
                               réglage jamais lu n'est pas un réglage éteint, et l'afficher comme tel
@@ -195,7 +208,7 @@ export default function Reglages() {
                             checked={b.value === true}
                             inconnu={b.value == null}
                             disabled={busy || b.value == null}
-                            aria-label={nom(b.cle)}
+                            aria-labelledby={`b-${r.addr}-${b.cle}`}
                             onCheckedChange={(vise) => {
                               demander({
                                 question: t("confirmToggle", { name: nom(b.cle), etat: vise ? t("on") : t("off") }),
@@ -253,6 +266,8 @@ export default function Reglages() {
                           max={r.max}
                           value={brouillon[r.cle] ?? (r.value ?? "")}
                           disabled={busy}
+                          aria-invalid={horsBornes(r) || undefined}
+                          aria-describedby={horsBornes(r) ? `v-${r.addr}-err` : undefined}
                           onChange={(e) => setBrouillon({ ...brouillon, [r.cle]: e.target.value })}
                         />
                       </div>
@@ -261,7 +276,14 @@ export default function Reglages() {
                         plutôt que « 3 ». Sous la commande et non à côté de la valeur lue, parce
                         qu'elle suit le patin — c'est ce qui rend un glissement lisible sur une
                         échelle dont les quatre positions n'ont aucun nom écrit sur la piste. */}
-                    {echelle(r.cle, enCours(r)) && (
+                    {/* Le refus est DIT, sous le champ et relié à lui : un bouton simplement grisé
+                        laisserait chercher pourquoi « Écrire » ne répond plus. */}
+                    {horsBornes(r) && (
+                      <p className="status err" id={`v-${r.addr}-err`}>
+                        {t("outOfRange", { min: r.min, max: r.max })}
+                      </p>
+                    )}
+                    {!horsBornes(r) && echelle(r.cle, enCours(r)) && (
                       <p className="legende">
                         {t("willWrite", { value: enCours(r), label: echelle(r.cle, enCours(r)) as string })}
                       </p>
@@ -271,11 +293,13 @@ export default function Reglages() {
                         className="iconBtn"
                         disabled={busy || brouillon[r.cle] === undefined || brouillon[r.cle] === ""}
                         onClick={() =>
-                          demander({
-                            question: t("confirmWrite", { name: nom(r.cle), value: brouillon[r.cle] }),
-                            detail: t("confirmDetail"),
-                            onConfirm: () => void ecrire({ cle: r.cle, value: Number(brouillon[r.cle]) }, t("writeSent", { name: nom(r.cle) })),
-                          })
+                          horsBornes(r)
+                            ? document.getElementById(`v-${r.addr}`)?.focus()
+                            : demander({
+                                question: t("confirmWrite", { name: nom(r.cle), value: brouillon[r.cle] }),
+                                detail: t("confirmDetail"),
+                                onConfirm: () => void ecrire({ cle: r.cle, value: Number(brouillon[r.cle]) }, t("writeSent", { name: nom(r.cle) })),
+                              })
                         }>
                         <Icone nom="ecrire" />
                         <span className="lbl">{t("write")}</span>

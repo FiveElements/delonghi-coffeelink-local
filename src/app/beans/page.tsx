@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { mfetch, murl } from "../machine";
 import Icone from "../icons";
@@ -183,12 +183,54 @@ export default function Beans() {
    */
   const [edition, setEdition] = useState<{ id: string; b: Brouillon } | null>(null);
 
-  const refresh = useCallback(async () => {
-    setData(await mfetch("/api/beanadapt").then((r) => r.json()));
+  /**
+   * **Une lecture à la fois, annulée au démontage.**
+   *
+   * Quatre chemins appellent `refresh` — le montage, le flux, la scrutation de repli, et chaque
+   * action qui l'attend. En repli, sur un serveur lent, le minuteur de 3 s relançait une lecture
+   * avant que la précédente réponde : elles s'empilaient, et la plus LENTE gagnait l'écran, pas la
+   * plus récente. Et une réponse arrivée après qu'on a quitté la page écrivait encore son état.
+   *
+   * Un appel pendant qu'une lecture est en vol ne la double pas : il demande UNE relecture de plus
+   * (`encore`) et reçoit la même promesse — un appelant qui attend `refresh()` après une écriture
+   * voit donc bien une réponse postérieure à sa demande. L'annulation résout sans erreur : il n'y a
+   * plus personne à prévenir.
+   */
+  const lecture = useRef<{ ctl: AbortController; encore: boolean; fin: Promise<void> } | null>(null);
+  const refresh = useCallback((): Promise<void> => {
+    const enVol = lecture.current;
+    if (enVol) {
+      enVol.encore = true;
+      return enVol.fin;
+    }
+    const ctl = new AbortController();
+    const etat = { ctl, encore: false, fin: Promise.resolve() };
+    lecture.current = etat;
+    etat.fin = (async () => {
+      try {
+        do {
+          etat.encore = false;
+          const j = await mfetch("/api/beanadapt", { signal: ctl.signal }).then((r) => r.json());
+          if (ctl.signal.aborted) return;
+          setData(j);
+        } while (etat.encore);
+      } catch (e) {
+        if (!ctl.signal.aborted) throw e;
+      } finally {
+        if (lecture.current === etat) lecture.current = null;
+      }
+    })();
+    return etat.fin;
   }, []);
 
   useEffect(() => {
     refresh();
+    return () => {
+      // Libérée tout de suite, sans attendre le `finally` : un remontage immédiat doit lancer SA
+      // lecture, pas se raccrocher à celle qu'on vient d'annuler.
+      lecture.current?.ctl.abort();
+      lecture.current = null;
+    };
   }, [refresh]);
 
   // La règle « quand relire » vit dans `useMachinePush` : trois pages la partagent.
@@ -653,7 +695,7 @@ export default function Beans() {
         // (`.cards.grains`) parce que l'affiche prend la largeur de la carte et que le dos est un
         // formulaire : la raison est écrite dans `surfaces.css`.
         <div className="cards grains">
-          {data.beans.map((bs) => {
+          {data.beans.map((bs, _i, liste) => {
             /* ⚠️ **L'index 0 ne se retourne pas.** Ce n'est pas un café : c'est l'interrupteur
                « Bean Adapt » de la machine. Il n'a ni grain, ni paquet, ni photo — lui donner une
                affiche décrirait un objet qui n'existe pas, et lui donner un dos offrirait de régler
@@ -682,6 +724,7 @@ export default function Beans() {
               <CarteGrain
                 key={bs.index}
                 idDos={`dos-emplacement-${bs.index}`}
+                prioritaire={bs.index === liste.find((b) => !b.isToggle)?.index}
                 titre={bs.name ?? t("unnamed")}
                 repere={`#${bs.index}`}
                 photo={apercu}
